@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.jpg binary
+*.mp3 binary
+game/assets/*.json -diff linguist-generated

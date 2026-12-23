@@ -1,0 +1,19 @@
+# baked by the build, large and reproducible
+/build/
+/*.mp4
+__pycache__/
+*.pyc
+node_modules/
+
+# never publish these
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*credential*
+secrets/
+.claude/
+.vscode/
+.idea/
+.DS_Store
