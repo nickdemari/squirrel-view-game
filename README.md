@@ -21,7 +21,8 @@ Then open http://127.0.0.1:8000.
 | | |
 |---|---|
 | W A S D | Run and climb |
-| Mouse, or left and right arrows | Look |
+| Mouse, or left and right arrows | Steer |
+| Hold right-click and move the mouse | Look around freely, even behind you, while you keep running |
 | Shift | Sprint |
 | Space | Leap |
 | E | Pick up, go in, go out |

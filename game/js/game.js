@@ -7,6 +7,7 @@ import * as Ren from './render.js';
 import { R } from './render.js';
 import * as Surf from './surfaces.js';
 import * as Snd from './audio.js';
+import { Body } from './body.js';
 
 const GOAL = 8, NERVE = 3, START = 3, Z = [0, 0, 1], MOUTH = [.300, 0, 6.565];
 const rz = a => M.rot(Z, a), ry = a => M.rot([0, 1, 0], a), rx = a => M.rot([1, 0, 0], a);
@@ -22,7 +23,7 @@ function camera(eye, F, U, roll = 0) { const back = V.mul(F, -1), x = V.unit(V.c
 
 export class Game {
   constructor(she, dat, $) {
-    this.she = she; this.$ = $; this.floor = dat.floor; this.mode = 'title'; this.t = 0; this.sun = 1; this.lid = 0; this.hurt = 0; this.slow = 1; this.runs = 0; this.calm = 1; this.speed = 1; this.sniff = 0; this.items = []; this.stored = 0; this.wt = 20; this.hint = ''; this.msg = ''; this.msgT = 0; this.near = null; this.in_ = 0;
+    this.she = she; this.$ = $; this.floor = dat.floor; this.trunk = new Body(); this.mode = 'title'; this.t = 0; this.sun = 1; this.lid = 0; this.hurt = 0; this.slow = 1; this.runs = 0; this.calm = 1; this.speed = 1; this.sniff = 0; this.items = []; this.stored = 0; this.wt = 20; this.hint = ''; this.msg = ''; this.msgT = 0; this.near = null; this.in_ = 0;
     this.hawk = { st: 'away', t: 0, next: 1e9, on: 0, p: [0, 0, 60], f: [1, 0, 0], u: Z, fold: 0, alert: 0, a: 0, c: [0, 0] };
     const f = dat.floor.ferns_p.f; this.ferns = []; for (let i = 0; i < f.length; i += 3) if (f[i] > -2.8 && f[i] < 13 && f[i + 1] > -4.6 && f[i + 1] < 5) this.ferns.push([f[i], f[i + 1]]);
     try { this.best = JSON.parse(localStorage.getItem('squirrel-view') || '{}'); } catch { this.best = {}; }
@@ -49,10 +50,10 @@ export class Game {
 
   // draws one frame of every kind of place before the start, so that no pipeline has to be built while she runs
   *warm() {
-    this.place(11); const she = this.she, h = this.hawk; let t = 0;
+    this.place(11); const she = this.she, h = this.hawk; let t = 0, i6 = 0;
     for (const [p, f, pitch, hawk, inside] of [[[1.0, .62, .12], [.9, .4, 0], -6, 1, 0], [[2.4, 0, 6.8], [1, 0, 0], -8, 0, 0], [[.4, .28, 2.5], [0, 0, 1], 12, 0, 0], [[8, -1, .12], [-1, .3, 0], -20, 0, 0], [[.7, 0, 6.6], [-1, 0, 0], -4, 0, 0], [[.7, 0, 6.6], [-1, 0, 0], -4, 0, 1]]) {
-      she.reset(); she.place(p, f, pitch * D); const cam = inside ? camera([.158, 0, 6.54], V.unit([-1, -.3, -.4]), Z) : she.view(1 / 60), b = she.body; h.p = V.add(cam.eye, V.mul(cam.fwd, 2.5)); this.cam = cam; W.redo = true; const c = W.cache[0], ac = this.items.map(a => ({ ...a })); ac.push({ p: c.p, m: M.mat4(c.m, c.p), s: [1, .5, 0, 1] });
-      for (let i = 0; i < 2; i++) Ren.draw(1 / 60, t += 1 / 60, cam, { wind: t, inside, sag: 0, hawk: { p: h.p, on: hawk, f: h.f, fold: 0, parts: hawk ? this.bird() : null }, body: b.eye, part: 1, sun: 1, holeSun: 1, arms: she.L, armsOn: true, acorns: ac, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: () => { this.sniff = 2; this.scent(cam); this.sniff = 0; } });
+      she.reset(); she.place(p, f, pitch * D); she.peek = i6++ === 4 ? [2.9, -.3] : [0, 0]; const cam = inside ? camera([.158, 0, 6.54], V.unit([-1, -.3, -.4]), Z) : she.view(1 / 60), b = she.body; h.p = V.add(cam.eye, V.mul(cam.fwd, 2.5)); this.cam = cam; W.redo = true; this.trunk.pose(she, 1); const c = W.cache[0], ac = this.items.map(a => ({ ...a })); ac.push({ p: c.p, m: M.mat4(c.m, c.p), s: [1, .5, 0, 1] });
+      for (let i = 0; i < 2; i++) Ren.draw(1 / 60, t += 1 / 60, cam, { wind: t, inside, sag: 0, hawk: { p: h.p, on: hawk, f: h.f, fold: 0, parts: hawk ? this.bird() : null }, body: b.eye, part: 1, sun: 1, holeSun: 1, arms: she.L, armsOn: true, trunk: this.trunk, acorns: ac, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: () => { this.sniff = 2; this.scent(cam); this.sniff = 0; } });
       yield;
     }
     this.items = []; R.first = true;
@@ -80,16 +81,18 @@ export class Game {
     this.blinkT = (this.blinkT ?? 4) - dt; if (this.blinkT < 0) this.blinkT = 5 + Math.random() * 7; const bl = this.blinkT < .16 && this.mode !== 'title' && this.mode !== 'over' && !falling ? Math.sin(this.blinkT / .16 * Math.PI) * .9 : 0;
     this.hurt *= Math.exp(-dt * 1.5); this.lid = Math.max(lid, bl * calm); R.lid = [this.lid, 1, clamp(this.hurt), clamp(this.sniff > 0 ? Math.min(1, this.sniff * 2) : 0)]; const al = clamp(this.hawk.alert); R.fx = [.45, .34 + .5 * al];
     const sun = inside > .5 ? 1 : Surf.sunOn(b.eye); this.sun += (sun - this.sun) * damp(dt, 14); this.sky(dt, sdt);
-    const list = []; for (const a of this.items) if (a.st !== 'mouth' && V.dist(a.p, cam.eye) < 14) list.push(a);
+    if (!R.skip) this.trunk.pose(she, dt); const list = []; for (const a of this.items) if (a.st !== 'mouth' && V.dist(a.p, cam.eye) < 14) list.push(a);
     if (cam.eye[0] < 2.4 && cam.eye[2] > 5) for (let i = 0; i < START + this.stored; i++) { const c = W.cache[i]; list.push({ p: c.p, m: c.m4 ??= M.mat4(c.m, c.p), s: [1, .5, 0, 1] }); }
-    Ren.draw(dt || 1e-4, wall, cam, { wind: this.wt, inside, sag: Surf.S.sag, hawk: { p: this.hawk.p, on: this.hawk.on, f: this.hawk.f, fold: this.hawk.fold, parts: this.hawk.st === 'away' ? null : this.bird() }, body: V.mad(b.eye, Z, -.026), part: this.mode === 'play' && she.kind === 'ground' ? 1 : .6, sun: this.sun, holeSun: 1, arms: she.L, armsOn: true, bib: this.bib || 0, acorns: list, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: this.sniff > 0 ? () => this.scent(cam) : null });
+    Ren.draw(dt || 1e-4, wall, cam, { wind: this.wt, inside, sag: Surf.S.sag, hawk: { p: this.hawk.p, on: this.hawk.on, f: this.hawk.f, fold: this.hawk.fold, parts: this.hawk.st === 'away' ? null : this.bird() }, body: V.mad(b.eye, Z, -.026), part: this.mode === 'play' && she.kind === 'ground' ? 1 : .6, sun: this.sun, holeSun: 1, arms: she.L, armsOn: true, trunk: this.trunk, bib: this.bib || 0, acorns: list, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: this.sniff > 0 ? () => this.scent(cam) : null });
     if (!this.paused) this.hear(dt, cam); this.show(dt);
   }
 
   // ---------------------------------------------------------------- running free
   play(dt, sdt, inp) {
     const she = this.she; if (this.pick) { inp.x *= .15; inp.y *= .15; inp.run = false; }
-    she.turn(inp.lx * this.speed, inp.ly * this.speed); if (inp.jump && she.jump()) { this.pick && this.stow(); Snd.play('leap', { g: .7 }); }
+    const free = inp.peer && !this.pick, stands = she.mode === 'run' && she.v < .12; if (free) she.peer(inp.lx * this.speed, inp.ly * this.speed); else she.turn(inp.lx * this.speed, inp.ly * this.speed);
+    if (stands && !this.pick && (!free || inp.jump || Math.hypot(inp.x, inp.y) > .05)) she.face(); else if (!free) she.ahead(dt);
+    if (inp.jump && she.jump()) { this.pick && this.stow(); Snd.play('leap', { g: .7 }); }
     if (inp.sniff && this.sniff <= 0) { this.sniff = 4.5; Snd.play('sniff', { g: .5 }); this.told.sniff = 1; }
     this.sniff = Math.max(0, this.sniff - dt); she.step(sdt, inp); const cam = she.view(dt, this.calm), e = cam.eye; let near = null, nd = .19;
     for (const a of this.items) { a.s[2] = 0; if (a.st !== 'lie') continue; const d = V.dist(a.p, e), l = V.unit(V.sub(a.p, e)); a.s[2] = this.sniff > 0 ? .5 * Math.min(1, this.sniff) : d < 1.6 ? .10 * (1 - d / 1.6) * (1 + Math.sin(this.wt * 3)) : 0; if (d < nd && V.dot(l, cam.fwd) > -.1) { nd = d; near = a; } }
@@ -112,7 +115,7 @@ export class Game {
     if (t > 2.6) this.go('den'); return { eye: [.045, .046, 6.499 + .0012 * Math.sin(t * 5.6)], f, roll: (1 - ss(1.0, 2.1, t)) * .42, lid: t < .5 ? 1 : 1 - .52 * ss(.5, .85, t) + .5 * ss(1.0, 1.15, t) * (1 - ss(1.3, 1.45, t)) - .48 * ss(1.35, 1.7, t) };
   }
   at_den(dt, inp) {                                            // resting inside, looking out; safe from everything
-    const s = this.sit ??= { y: 0, p: 0, e: [.045, .046, 6.499] }, want = [.112, .008, 6.548]; s.y = clamp(s.y - inp.lx * this.speed, -1.5, 1.5); s.p = clamp(s.p - inp.ly * this.speed, -.8, .6); s.e = V.lerp(s.e, want, damp(dt, 3)); this.hunt(dt, dt, this.cam || { eye: s.e, fwd: [1, 0, 0] });
+    const s = this.sit ??= { y: 0, p: 0, e: [.045, .046, 6.499] }, want = [.112, .008, 6.548]; s.y -= inp.lx * this.speed; s.p = clamp(s.p - inp.ly * this.speed, -.85, 1.2); s.e = V.lerp(s.e, want, damp(dt, 3)); this.hunt(dt, dt, this.cam || { eye: s.e, fwd: [1, 0, 0] });
     if (this.t > .35 && (inp.use || inp.y > .4 || inp.jump)) { this.sit = null; this.go('exit'); } this.focus = 0;
     const j = Math.sin(this.wt * 5.3); return { eye: [s.e[0], s.e[1], s.e[2] + .0010 * j], f: [Math.cos(s.y) * Math.cos(s.p), Math.sin(s.y) * Math.cos(s.p), Math.sin(s.p)], inside: 1 };
   }

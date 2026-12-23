@@ -15,6 +15,7 @@ Serve this folder over HTTP and open it in a desktop browser with WebGL 2:
 - `js/gl.js`, `js/render.js`, `js/shaders.js`: a small WebGL 2 renderer. The film's 100° fisheye is applied per vertex, so no resolution is lost.
 - `js/world.js`: draws the wood from instance tables, with levels of detail chosen every frame.
 - `js/surfaces.js`, `js/squirrel.js`: one distance field to run on, thin limbs as rails, and paws set on the exact relief.
+- `js/paw.js`, `js/body.js`: her arms, and the back and tail she sees when she looks round.
 - `js/game.js`: acorns, hoard, hollow and hawk.
 - `assets/`: baked data, about 53 MB.
 

@@ -19,9 +19,9 @@ export function setup(lut) {
   ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferData(gl.UNIFORM_BUFFER, F.byteLength, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
   LUT = lut; const sm = n => { const d = G.texture('d24', n, n, null, { shadow: true }); return G.target([], d); }; SH = [sm(4096), sm(4096)];
   const one = () => G.target([G.texture('rgba16f', 1, 1, null, { linear: false })]); E = [one(), one()]; FO = [one(), one()];
-  // her body, seen only as a shadow (src/extras.py)
+  // her head and ears, seen only as a shadow (src/extras.py)
   const v = [], f = [], add = (c, r, tilt) => { const b0 = v.length / 3; for (let i = 0; i <= 8; i++) for (let j = 0; j < 14; j++) { const a = Math.PI * i / 8, b = j / 14 * 6.2832, q = [Math.cos(a) * r[0], Math.sin(a) * Math.cos(b) * r[1], Math.sin(a) * Math.sin(b) * r[2]], s = Math.sin(tilt), k = Math.cos(tilt); v.push(c[0] + q[0], c[1] + q[1] * k + q[2] * s, c[2] - q[1] * s + q[2] * k); if (i < 8) { const x = b0 + i * 14 + j, y = b0 + i * 14 + (j + 1) % 14; f.push(x, y, y + 14, x, y + 14, x + 14); } } };
-  for (const [c, r, t] of [[[-.012, 0, -.004], [.024, .0165, .017], 0], [[.008, 0, -.010], [.013, .009, .009], 0], [[-.085, 0, -.030], [.074, .031, .034], 0], [[-.135, 0, -.034], [.046, .040, .040], 0], [[-.225, 0, -.014], [.105, .036, .036], 0], [[-.028, .0125, .024], [.0055, .0066, .0190], .22], [[-.028, -.0125, .024], [.0055, .0066, .0190], -.22]]) add(c, r, t);
+  for (const [c, r, t] of [[[-.012, 0, -.004], [.024, .0165, .017], 0], [[.008, 0, -.010], [.013, .009, .009], 0], [[-.028, .0125, .024], [.0055, .0066, .0190], .22], [[-.028, -.0125, .024], [.0055, .0066, .0190], -.22]]) add(c, r, t);
   bodyVao = G.vao({ aPos: [new Float32Array(v), 3] }, G.indexBuffer(new Uint16Array(f)));
 }
 export function resize(w, h) {
@@ -55,14 +55,14 @@ export function draw(dt, t, cam, S) {                          // S: squirrel, a
   gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); const c0 = V.mad(eye, fwd, .28);
   G.into(SH[0], gl.DEPTH_BUFFER_BIT);
   if (S.inside < .5) { World.selectShadow('s0', c0, 1.0); World.drawShadow('s0', 1, c0, 1.0); P.propS.use({ uPass: 1, uInst: 0, uM: S.bodyM }); gl.bindVertexArray(bodyVao.id); gl.drawElements(gl.TRIANGLES, bodyVao.index.n, bodyVao.index.type, 0); for (const a of S.acorns) if (V.dist(a.p, eye) < 1.3) { P.propS.set({ uM: a.m }); gl.bindVertexArray(W.acorn.id); gl.drawElements(gl.TRIANGLES, W.acorn.index.n, W.acorn.index.type, 0); } }
-  if (S.armsOn) Paw.shadow(S.arms, 1);
+  if (S.armsOn) Paw.shadow(S.arms, 1); if (S.trunk && S.inside < .5) S.trunk.shadow(1, R.fur);
   if (W.redo && S.inside < .5) { W.redo = false; G.into(SH[1], gl.DEPTH_BUFFER_BIT); World.selectShadow('s1', V.mad(eye, fwd, .8), 5.4); World.drawShadow('s1', 2, eye, 5.4); }
   gl.disable(gl.POLYGON_OFFSET_FILL);
 
   // the picture
   G.bind('tS0', SH[0].depth); G.bind('tS1', SH[1].depth); G.bind('tPlay', W.tPlay); G.bind('tWide', W.tWide); G.bind('tShaft', W.tShaft); for (const k in W.tex) G.bind(k, W.tex[k]);
   G.into(T.ms, gl.DEPTH_BUFFER_BIT); World.select(eye, fwd);
-  if (S.armsOn) Paw.draw(S.arms, R.fur, S.bib || 0);
+  if (S.armsOn) Paw.draw(S.arms, R.fur, S.bib || 0); if (S.trunk && S.inside < .5 && S.trunk.seen(cam)) S.trunk.draw();
   for (const a of S.acorns) { P.acorn.use({ uPass: 0, uInst: 0, uM: a.m, uS: a.s, uBib: a.bib || 0 }); gl.bindVertexArray(W.acorn.id); gl.drawElements(gl.TRIANGLES, W.acorn.index.n, W.acorn.index.type, 0); }
   if (V.dist(eye, [.2, 0, 6.56]) < 2.6) World.drawDen(S.holeSun);
   World.drawWorld(eye, fwd, S.inside > .5);

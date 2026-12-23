@@ -47,7 +47,7 @@ async function start() {
   const she = new Squirrel(dat.paw), game = new Game(she, dat, $); window.SV = { she, game, R, W, Surf, Ren, G, V, M, run: true };
   canvas.width = Math.min(canvas.clientWidth, 1280); canvas.height = Math.min(canvas.clientHeight, 720); Ren.resize(canvas.width, canvas.height); canvas.style.opacity = 0; const px1 = new Uint8Array(4); let wn = 0;
   for (const _ of game.warm()) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); bar.style.width = 92 + 8 * ++wn / 6 + '%'; await new Promise(r => setTimeout(r, 0)); }
-  canvas.style.opacity = ''; bar.style.width = '100%'; $('play').disabled = false; menu(game); loop(game);
+  bar.style.width = '100%'; let shown2 = 0; const show = () => ++shown2 < 4 ? requestAnimationFrame(show) : canvas.style.opacity = ''; requestAnimationFrame(show); $('play').disabled = false; menu(game); loop(game);
 }
 
 function menu(game) {

@@ -418,20 +418,20 @@ void main() {
   float s = aC.x + aC.y + aC.z + aC.w; p /= s; vP = p; vN = m; vL = aPos; vC = aNrm.w; gl_Position = project(p);
 }`;
 export const skinFS = FRAME + AMBIENT + LIGHT + OUT + `
-in vec3 vP, vN, vL; in float vC; uniform float uClaw;
+in vec3 vP, vN, vL; in float vC; uniform float uClaw, uNear, uSelf;
 void main() {
-  if (length(eye.xyz - vP) < .044) discard; vec3 V = normalize(eye.xyz - vP), N = normalize(vN), col; if (dot(N, V) < 0.) N = -N; float rough = .46, spec = .45;
+  if (length(eye.xyz - vP) < uNear) discard; vec3 V = normalize(eye.xyz - vP), N = normalize(vN), col; if (dot(N, V) < 0.) N = -N; float rough = .46, spec = .45;
   if (uClaw > .5) { col = vC < .45 ? mix(vec3(.030, .018, .013), vec3(.050, .030, .020), vC / .45) : mix(vec3(.050, .030, .020), vec3(.32, .24, .17), (vC - .45) / .55); rough = .24; spec = .55; }
   else {
     float n = fbm(vL * 1400.); col = mix(vec3(.034, .022, .019), vec3(.088, .056, .046), n); col = mix(col, vec3(.125, .076, .064), rng(vL.z, -.0005, -.0025, 0., 1.));
     vec3 px = dFdx(vP), py = dFdy(vP), r1 = cross(py, N), r2 = cross(N, px); float de = dot(px, r1); N = normalize(abs(de) * N - sign(de) * (dFdx(n) * r1 + dFdy(n) * r2) * .00022);
-    if (vL.x < .004) col *= .55;
+    if (vL.x < .004) col *= .55; if (uSelf > 0.) { col = mix(vec3(.030, .011, .005), vec3(.075, .027, .010), n); rough = .9; spec = .1; }      // undercoat
   }
-  float sun = misc.z * (sunD.w > .5 ? holeSun(vP) : nearSun(vP, N));
+  float sun = misc.z * (sunD.w > .5 ? holeSun(vP) : mix(nearSun(vP, N), hawkShade(vP), uSelf));
   o = vec4(lit(vP, N, V, col, rough, spec, 0., vec3(0.), sun, .85), .0);
 }`;
 export const furVS = FRAME + PROJECT + BONES + `
-in vec3 aPos, aTan, aDat, aC; in vec4 aNrm, aB; in vec2 aUv; uniform float uWide;      // root, three offsets along the hair; bones, dorsal; place on the limb, hue
+in vec3 aPos, aTan, aDat, aC; in vec4 aNrm, aB; in vec2 aUv; uniform float uWide, uNear;      // root, three offsets along the hair; bones, dorsal; place on the limb, hue
 out vec3 vP, vT, vN, vCol; out float vIc;
 vec3 ramp(float x, float m, vec3 a, vec3 b, vec3 c) { return x < m ? mix(a, b, x / m) : mix(b, c, (x - m) / (1. - m)); }
 void main() {
@@ -443,7 +443,7 @@ void main() {
   vec3 V = eye.xyz - p; float d = length(V); V /= d;
   float rad = (hx > .010 ? .000030 : hx > -.004 ? .000036 : .000043) * (hue > 1.2 ? 1.35 : 1.) * (k == 0 ? 1. : k == 1 ? .95 : k == 2 ? .66 : .14) * uWide, px = d * 2. / (cam[0].w * res.x);
   rad = max(rad, px * .40); 
-  p += normalize(cross(vT, V)) * rad * sd; vP = p; vIc = ic; vec3 rp = mix(bp(b1, r), bp(b0, r), w), rn = normalize(mix(bd(b1, aNrm.xyz * S), bd(b0, aNrm.xyz * S), w)); bool hid = uPass == 0 && (dot(rn, normalize(eye.xyz - rp)) < -.6 || length(eye.xyz - rp) < .046);
+  p += normalize(cross(vT, V)) * rad * sd; vP = p; vIc = ic; vec3 rp = mix(bp(b1, r), bp(b0, r), w), rn = normalize(mix(bd(b1, aNrm.xyz * S), bd(b0, aNrm.xyz * S), w)); bool hid = uPass == 0 && (dot(rn, normalize(eye.xyz - rp)) < -.6 || length(eye.xyz - rp) < uNear);
   float h = min(hue, 1.);                                      // agouti: slate base, russet band, dark or pale tip, cream underside
   vec3 arm = h < .45 ? mix(vec3(.026, .0085, .0035), vec3(.070, .0205, .0060), h / .45) : ramp((h - .45) / .55, .636, vec3(.070, .0205, .0060), vec3(.118, .040, .0115), vec3(.165, .072, .026));
   vec3 hand = ramp(h, .5, vec3(.017, .0070, .0036), vec3(.042, .0145, .0055), vec3(.105, .042, .0150)), fin = ramp(h, .5, vec3(.013, .0065, .0042), vec3(.030, .0125, .0065), vec3(.070, .032, .0150));
@@ -452,10 +452,10 @@ void main() {
   if (hue > 1.2) c = mix(c, vec3(.0095, .0060, .0045), rng(ic, .15, .5, 0., 1.)); vCol = hsv(c, .513, 1.08, 1.3); gl_Position = hid ? vec4(0., 0., 3., 1.) : project(p);
 }`;
 export const furFS = FRAME + AMBIENT + LIGHT + OUT + `
-in vec3 vP, vT, vN, vCol; in float vIc; uniform float uBib;
+in vec3 vP, vT, vN, vCol; in float vIc; uniform float uBib, uSelf;
 void main() {
   vec3 V = normalize(eye.xyz - vP), T = normalize(vT), N = normalize(vN), L = sunD.xyz, H = normalize(L + V);
-  float sun = misc.z * (sunD.w > .5 ? holeSun(vP) : nearSun(vP + N * .0012, N)), nl = dot(N, L), tl = dot(T, L), sl = sqrt(max(1. - tl * tl, 0.)), wr = clamp((nl + .30) / 1.30, 0., 1.);
+  float sun = misc.z * (sunD.w > .5 ? holeSun(vP) : mix(nearSun(vP + N * .0012, N), hawkShade(vP), uSelf)), nl = dot(N, L), tl = dot(T, L), sl = sqrt(max(1. - tl * tl, 0.)), wr = clamp((nl + .30) / 1.30, 0., 1.);
   float in_ = mix(.22, 1., smoothstep(0., .75, vIc)); vec3 S = sunC.rgb * sun, c = vCol * 2.7 * S * sl * wr * in_;
   float t1 = dot(normalize(T + N * .10), H), t2 = dot(normalize(T - N * .16), H), s1 = pow(max(1. - t1 * t1, 0.), 45.), s2 = pow(max(1. - t2 * t2, 0.), 11.);
   c += S * wr * in_ * (s1 * .055 + s2 * .9 * vCol) + S * vCol * 2.2 * pow(max(dot(-V, L), 0.), 5.) * smoothstep(-.7, .2, nl) * vIc;

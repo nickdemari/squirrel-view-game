@@ -14,12 +14,16 @@ export class Squirrel {
   }
   reset() {
     this.p = [...limbAxis(.62)]; this.p[2] += .10; this.up = [0, 0, 1]; this.f = [1, 0, 0]; this.yawV = 0; this.pitch = -6 * D; this.v = 0; this.vel = [0, 0, 0]; this.mode = 'run'; this.air = 0; this.kind = 'limb';
-    this.phase = 0; this.en = 0; this.bob = 0; this.roll = 0; this.lean = 0; this.t = 0; this.crouch = 0; this.dip = 0; this.sagV = 0; this.slow = 1; this.look = [0, 0]; this.hold = 0; this.still = 0; this.side = 0; this.landT = 9;
+    this.phase = 0; this.en = 0; this.bob = 0; this.roll = 0; this.lean = 0; this.t = 0; this.crouch = 0; this.dip = 0; this.sagV = 0; this.slow = 1; this.peek = [0, 0]; this.hold = 0; this.still = 0; this.side = 0; this.landT = 9;
     this.foot = [0, 1].map(() => ({ st: 'swing', q: 0, p: [...this.p], n: [0, 0, 1], a: [...this.p], an: [0, 0, 1], k: 'limb' })); this.body = { eye: [...this.p], f: this.f, u: this.up, r: V.cross(this.f, this.up) }; this.charge = 0; this.rail = null; this.dirM = null; this.aimed = false; S.S.sag = 0;
   }
-  place(p, f, pitch = 0) { this.p = [...p]; for (let i = 0; i < 12; i++) { const g = S.grad(this.p); this.p = V.mad(this.p, g, .042 - S.field(this.p)); this.up = g; } this.f = V.perp(f, this.up); this.pitch = pitch; this.v = 0; this.mode = 'run'; this.vel = [0, 0, 0]; this.foot.forEach(q => { q.st = 'swing'; q.q = 1; }); this.kind = S.nearest(this.p)[0]; this.rail = null; const k = this.onRail(this.p, this.kind); if (k) this.board(this.p, k); }
+  place(p, f, pitch = 0) { this.p = [...p]; for (let i = 0; i < 12; i++) { const g = S.grad(this.p); this.p = V.mad(this.p, g, .042 - S.field(this.p)); this.up = g; } this.f = V.perp(f, this.up); this.pitch = pitch; this.peek = [0, 0]; this.v = 0; this.mode = 'run'; this.vel = [0, 0, 0]; this.foot.forEach(q => { q.st = 'swing'; q.q = 1; }); this.kind = S.nearest(this.p)[0]; this.rail = null; const k = this.onRail(this.p, this.kind); if (k) this.board(this.p, k); }
 
-  turn(dx, dy) { this.f = V.unit(M.app(M.rot(this.up, -dx), this.f)); this.pitch = clamp(this.pitch - dy, -62 * D, 78 * D); this.lean = clamp(this.lean + dx * .35, -.14, .14); }
+  turn(dx, dy) { this.f = V.unit(M.app(M.rot(this.up, -dx), this.f)); this.pitch = clamp(this.pitch - dy, -80 * D, 84 * D); this.lean = clamp(this.lean + dx * .35, -.14, .14); }
+  // free look: the head turns on its own, all the way round, and the body keeps its way
+  peer(dx, dy) { const q = this.peek; q[0] = Math.atan2(Math.sin(q[0] - dx), Math.cos(q[0] - dx)); q[1] = clamp(this.pitch + q[1] - dy, -84 * D, 84 * D) - this.pitch; }
+  face() { const q = this.peek; if (q[0] || q[1]) { this.f = V.perp(M.app(M.rot(this.up, q[0]), this.f), this.up); this.pitch += q[1]; this.peek = [0, 0]; } }      // the body turns to where she looks
+  ahead(dt) { const q = this.peek, k = Math.exp(-dt * 10); q[0] = Math.abs(q[0]) < .002 ? 0 : q[0] * k; q[1] = Math.abs(q[1]) < .002 ? 0 : q[1] * k; }      // the head comes back to the way she runs
 
   jump() {
     if (this.mode !== 'run') return false;
@@ -100,7 +104,7 @@ export class Squirrel {
     const f = this.f, u = this.up, r = V.cross(f, u), en = this.en, ph = this.phase * Math.PI * 2, air = this.mode === 'air', a = air ? ss(.05, .3, this.air) : 0, fast = this.fast || 0;
     const bob = (-mix(.0030, .0135, fast) * Math.cos(ph - .8) * en - .018 * this.crouch - this.dip * Math.sin(clamp(this.landT * 9, 0, 3.14)) + .0009 * Math.sin(this.t * 5.6) * (1 - en)) * calm, h = mix(.026, .031, fast) + bob;
     let eye = V.mad(V.mad(V.mad(this.p, u, h), f, .012 + .010 * en), r, .004 * Math.sin(ph / 2) * en * calm);
-    const pit = this.pitch + (1.3 * Math.sin(ph - .3) * en * fast + .10 * wob(this.t, 1.3, 3)) * D * calm - a * 5 * D - (this.landT < 1 ? 4 * Math.exp(-this.landT * 11) * Math.sin(this.landT * 50) * D * calm : 0), yaw = (.15 * wob(this.t, 1.1, 5) + .22 * en * wob(this.t, 11, 6)) * D * calm;
+    const pit = this.pitch + (1.3 * Math.sin(ph - .3) * en * fast + .10 * wob(this.t, 1.3, 3)) * D * calm - a * 5 * D - (this.landT < 1 ? 4 * Math.exp(-this.landT * 11) * Math.sin(this.landT * 50) * D * calm : 0) + this.peek[1], yaw = this.peek[0] + (.15 * wob(this.t, 1.1, 5) + .22 * en * wob(this.t, 11, 6)) * D * calm;
     this.roll += ((this.lean * 1.1 + .9 * D * en * Math.sin(ph / 2) * calm) - this.roll) * damp(dt, 14);
     const fy = V.add(V.mul(f, Math.cos(yaw)), V.mul(r, -Math.sin(yaw))), F = V.unit(V.add(V.mul(fy, Math.cos(pit)), V.mul(u, Math.sin(pit)))), back = V.mul(F, -1), x0 = V.unit(V.cross(u, back)), y0 = V.cross(back, x0), c = Math.cos(this.roll), s = Math.sin(this.roll);
     this.cam = { eye, right: V.add(V.mul(x0, c), V.mul(y0, s)), up: V.sub(V.mul(y0, c), V.mul(x0, s)), back, fwd: F };
