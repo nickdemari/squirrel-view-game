@@ -80,7 +80,7 @@ function index() {
   const each = f => { for (const t of F.tubes) if (!t.old) for (let g = t.a; g < t.b; g += GROUP) cells(g, t.b, q => f(q, g)); };
   each(q => cnt[q + 1]++); for (let i = 0; i < N; i++) cnt[i + 1] += cnt[i]; const l = new Int32Array(cnt[N]), w = cnt.slice(); each((q, g) => { l[w[q]++] = g; }); G.o = cnt; G.l = l; mark = new Int32Array(F.n); stamp = 0; for (const s of slots) s.r = -1;
 }
-const slots = [0, 1, 2].map(() => ({ q: [0, 0, 0], r: -1, l: new Int32Array(4096), n: 0 })); let mark = new Int32Array(0), stamp = 0;
+const slots = [0, 1, 2, 3].map(() => ({ q: [0, 0, 0], r: -1, l: new Int32Array(4096), n: 0 })); let mark = new Int32Array(0), stamp = 0;
 export const REACH = .30;                                      // distances beyond this are only known to be larger
 function gather(p, s) {
   const dx = p[0] - s.q[0], dy = p[1] - s.q[1], dz = p[2] - s.q[2]; if (s.r > 0 && dx * dx + dy * dy + dz * dz < .0144) return s; s.q[0] = p[0]; s.q[1] = p[1]; s.q[2] = p[2]; s.r = 1; s.n = 0; stamp++;

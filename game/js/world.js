@@ -18,7 +18,7 @@ export function programs() {
   p('bark', X.barkVS, X.barkFS); p('barkS', X.barkVS, X.solidFS); p('tube', X.tubeVS, X.tubeFS);
   p('ground', X.groundVS, X.groundFS);
   p('shroom', X.propVS, X.shroomFS); p('acorn', X.propVS, X.acornFS); p('hawk', X.propVS, X.hawkFS); p('propS', X.propVS, X.solidFS);
-  p('den', X.denVS, X.denFS); p('skin', X.skinVS, X.skinFS); p('skinS', X.skinVS, X.solidFS); p('fur', X.furVS, X.furFS); p('furS', X.furVS, X.solidFS);
+  p('den', X.denVS, X.denFS); p('skin', X.skinVS, X.skinFS); p('skinS', X.skinVS, X.solidFS); p('fur', X.furVS, X.furFS); p('furS', X.furVS, X.solidFS); p('coat', X.coatVS, X.coatFS); p('hide', X.skinVS, X.hideFS);
   p('sky', X.skyVS, X.skyFS); p('dust', X.dustVS, X.dustFS); p('scent', X.scentVS, X.scentFS);
 }
 

@@ -57,6 +57,10 @@ export function field(p, slot = 0) {
   for (let i = 0; i < 6; i++) { const e = old[i], h = Math.max(K - Math.abs(d - e), 0) / K; d = Math.min(d, e) - h * h * K * .25; }
   return Math.min(d, 9);
 }
+// the same without the ground: what the camera must not run into
+export function wood(p, slot = 3) {
+  let d = 9; for (let i = 1; i < 6; i++) d = Math.min(d, PARTS[i][1](p)); const q = Wood.scan(p, slot); for (let i = 0; i < q.n; i++) { const t = Wood.F.tubes[q.t[i]]; if (Wood.F.c[(q.x[i] | 0) * 4 + 3] < S.skip || (t.hero && p[2] < Wood.JOIN)) continue; d = Math.min(d, q.d[i]); } return d;
+}
 const PARTS_D = new Float64Array(6);
 export function grad(p, e = .012, slot = 0) {
   const g = [field([p[0] + e, p[1], p[2]], slot) - field([p[0] - e, p[1], p[2]], slot), field([p[0], p[1] + e, p[2]], slot) - field([p[0], p[1] - e, p[2]], slot), field([p[0], p[1], p[2] + e], slot) - field([p[0], p[1], p[2] - e], slot)];

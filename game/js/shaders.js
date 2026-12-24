@@ -11,6 +11,7 @@ layout(std140) uniform Frame {
   vec4 hawk; vec4 hawkF;  // position, visible; heading, wing fold
   vec4 body;              // the squirrel; w: how strongly she parts the leaves
   vec4 misc;              // detail, frame number, sun on her, shutter
+  vec4 her;               // the middle of her body; w: 1 when she is seen from behind
 };
 const float ZN = .004, LZ = 11.512925;                        // depth = log(d / 4 mm) / log(400 m / 4 mm)
 const float PI = 3.14159265;
@@ -23,6 +24,10 @@ float vnoise(vec3 x) {
              mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 float fbm(vec3 p) { return .5 * vnoise(p) + .28 * vnoise(p * 2.03 + 7.1) + .22 * vnoise(p * 4.1 + 3.7); }
+float veil(vec3 p) {                                          // thins out what hangs between the camera and her
+  if (her.w <= 0.) return 1.; vec3 a = her.xyz - eye.xyz, d = p - eye.xyz; float L = length(a), t = dot(d, a) / (L * L); if (t > .93) return 1.;
+  float r = length(d - a * t); return mix(1., max(smoothstep(.55, 1.25, r / (.035 + .085 * max(t, 0.))), smoothstep(.80, .93, t)) * smoothstep(.05, .16, length(d)), her.w);
+}
 float rng(float x, float a, float b, float c, float d) { return mix(c, d, clamp((x - a) / (b - a), 0., 1.)); }
 vec3 hsv(vec3 c, float h, float s, float v) {                 // Blender's hue/saturation/value node
   float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn + 1e-6, H;
@@ -175,7 +180,7 @@ void main() {
 export const litterFS = FRAME + AMBIENT + LIGHT + LEAF + OUT + `
 in vec3 vP, vN, vT; in vec2 vUv; flat in vec4 vK; in float vH; uniform float uFall;
 void main() {
-  vec4 t = texture(tLeaf, vUv); float al = leafAlpha(t.a, vUv); if (al < .02) discard;
+  vec4 t = texture(tLeaf, vUv); float al = leafAlpha(t.a, vUv) * veil(vP); if (al < .02) discard;
   vec3 V = normalize(eye.xyz - vP), N = normalize(vN), T = normalize(vT - N * dot(vT, N)); bool back = dot(N, V) < 0.;
   Leaf L = leafMat(t, vUv, vK.x, fract(vK.x * 7.31 + vK.y * 3.7), back); float d = length(eye.xyz - vP);
   if (d < 1.2) N = veinBump(N, T, vUv, L.ve, vK.z, 1. - d / 1.2); if (back) N = -N;
@@ -207,6 +212,7 @@ export const herbFS = FRAME + AMBIENT + LIGHT + OUT + `
 in vec3 vP, vN; in vec3 vK; in float vH; flat in float vR, vS; in vec2 vQ; uniform int uLod;
 uniform vec3 uA, uB; uniform vec4 uM; uniform int uKind;       // trans, warm, rough, spec
 void main() {
+  float seen = veil(vP); if (seen < .99 && ign(gl_FragCoord.xy + misc.y * 3.1) > seen) discard;
   vec3 V = normalize(eye.xyz - vP), N = normalize(vN); if (dot(N, V) < 0.) N = -N;
   float g = uKind == 1 ? vK.y : vK.x, c = vK.z, ao = 1., tr = uM.x, sun;
   vec3 col = mix(uA, uB, clamp(g, 0., 1.)) * mix(.70, 1.28, fract(c + vR)); col = hsv(col, mix(.48, .515, vR), 1., 1.);
@@ -256,7 +262,7 @@ uniform sampler2DShadow tS0, tS1; uniform sampler2D tSun, tShaft; uniform sample
 ` + LIGHT.replace(/uniform sampler2D(Shadow)? [^;]+;/g, '').replace(/vec3 lit\([\s\S]*?\n}\n/, '') + OUT + `
 in vec3 vP, vN, vT; in vec2 vUv; flat in vec3 vK; in vec3 vA, vB;
 void main() {
-  float d = length(eye.xyz - vP); vec4 t = texture(tLeaf, vUv); float al = leafAlpha(t.a + .02, vUv) * smoothstep(.05, .13, d); if (al < .02) discard;
+  float d = length(eye.xyz - vP); vec4 t = texture(tLeaf, vUv); float al = leafAlpha(t.a + .02, vUv) * smoothstep(.05, .13, d) * veil(vP); if (al < .02) discard;
   vec3 V = normalize(eye.xyz - vP), N = normalize(vN); bool back = dot(N, V) < 0.;
   Leaf L = leafMat(t, vUv, vK.x, fract(vK.x * 7.31 + vK.z * 91.7), back); vec3 T = normalize(vT - N * dot(vT, N));
   if (d < 1.5) N = veinBump(N, T, vUv, L.ve, vK.z, 1. - d / 1.5); if (back) N = -N;
@@ -282,6 +288,7 @@ void main() {
 export const woodFS = FRAME + AMBIENT + LIGHT + OUT + `
 in vec3 vP, vN; in vec2 vUv; in vec3 vL; flat in vec2 vK; in float vS, vCut; uniform sampler2D tBark, tBarkFar; uniform float uFine;
 void main() {
+  float seen = veil(vP); if (seen < .99 && ign(gl_FragCoord.xy + misc.y * 3.1) > seen) discard;
   if (vCut > .0088 && length(eye.xyz - vP) < (vCut > .061 ? 7.5 : 4.2)) discard;      // here the tubes of world.js take over
   vec3 V = normalize(eye.xyz - vP), N = normalize(vN), T = normalize(cross(vec3(0., 0., 1.), N) + 1e-4), B = cross(N, T);
   vec4 bc = texture(tBark, vUv); vec2 n = texture(tBarkFar, vUv).rg * 2. - 1.; n *= mix(1., .35, uFine);
@@ -334,7 +341,7 @@ void main() {
   float moss = E.z > .5 ? clamp(1.2 - p.z / 2.2, 0., 1.) * rng(fbm(p * 2.2), .40, .60, 0., 1.) * .8 : smoothstep(.1, .9, n.z) * smoothstep(.018, .05, r) * rng(fbm(p * 2.7 + 4.), .42, .62, 0., 1.) * .75; vD = vec4(moss, q, .72, 0.);
   gl_Position = project(p);
 }`;
-export const tubeFS = barkFS.replace('uniform vec3 uK;', 'uniform vec3 uK; flat in float vTint;').replace('float sun = vD.y * nearSun', 'col *= vTint; float sun = mix(farSun(vP), vD.y, smoothstep(2.5, 6., d)) * nearSun');
+export const tubeFS = barkFS.replace('void main() {\n', 'void main() {\n  float seen = veil(vP); if (seen < .99 && ign(gl_FragCoord.xy + misc.y * 3.1) > seen) discard;\n').replace('uniform vec3 uK;', 'uniform vec3 uK; flat in float vTint;').replace('float sun = vD.y * nearSun', 'col *= vTint; float sun = mix(farSun(vP), vD.y, smoothstep(2.5, 6., d)) * nearSun');
 
 // ---------------------------------------------------------------- soil
 export const groundVS = FRAME + PROJECT + `
@@ -461,7 +468,7 @@ void main() {
   o = vec4(lit(vP, N, V, col, rough, spec, 0., vec3(0.), sun, .85), .0);
 }`;
 export const furVS = FRAME + PROJECT + BONES + `
-in vec3 aPos, aTan, aDat, aC; in vec4 aNrm, aB; in vec2 aUv; uniform float uWide, uNear;      // root, three offsets along the hair; bones, dorsal; place on the limb, hue
+in vec3 aPos, aTan, aDat, aC; in vec4 aNrm, aB; in vec2 aUv; uniform float uWide, uNear, uRed;      // root, three offsets along the hair; bones, dorsal; place on the limb, hue
 out vec3 vP, vT, vN, vCol; out float vIc;
 vec3 ramp(float x, float m, vec3 a, vec3 b, vec3 c) { return x < m ? mix(a, b, x / m) : mix(b, c, (x - m) / (1. - m)); }
 void main() {
@@ -477,9 +484,9 @@ void main() {
   float h = min(hue, 1.);                                      // agouti: slate base, russet band, dark or pale tip, cream underside
   vec3 arm = h < .45 ? mix(vec3(.026, .0085, .0035), vec3(.070, .0205, .0060), h / .45) : ramp((h - .45) / .55, .636, vec3(.070, .0205, .0060), vec3(.118, .040, .0115), vec3(.165, .072, .026));
   vec3 hand = ramp(h, .5, vec3(.017, .0070, .0036), vec3(.042, .0145, .0055), vec3(.105, .042, .0150)), fin = ramp(h, .5, vec3(.013, .0065, .0042), vec3(.030, .0125, .0065), vec3(.070, .032, .0150));
-  vec3 c = mix(arm, hand, smoothstep(-.020, .002, hx)); c = mix(c, fin, smoothstep(.010, .016, hx)); c = mix(c, mix(vec3(.20, .145, .092), vec3(.40, .31, .215), h), rng(hz, -.22, -.70, 0., 1.) * rng(hx, 0., -.006, 0., 1.));
+  vec3 c = mix(arm, hand, smoothstep(-.020, .002, hx)); c = mix(c, fin, smoothstep(.010, .016, hx)); c = mix(c, mix(vec3(.20, .145, .092), vec3(.40, .31, .215), h), rng(hz, -.22, -.70, 0., 1.) * rng(hx, 0., -.006, 0., 1.) * mix(1., rng(hx, -.050, -.028, 0., 1.), uRed));
   c = mix(hsv(c, .5, .38, .42), c, rng(ic, .05, .50, 0., 1.)); if (hue * 7.31 > 3.2) c = mix(c, hsv(c, .512, .80, 1.7), rng(ic, .70, .92, 0., 1.));
-  if (hue > 1.2) c = mix(c, vec3(.0095, .0060, .0045), rng(ic, .15, .5, 0., 1.)); vCol = hsv(c, .513, 1.08, 1.3); gl_Position = hid ? vec4(0., 0., 3., 1.) : project(p);
+  if (hue > 1.2) c = mix(c, vec3(.0095, .0060, .0045), rng(ic, .15, .5, 0., 1.)); vCol = hsv(c, .513, 1.08, 1.3) * mix(vec3(1.), vec3(1.10, .80, .62), uRed * (1. - rng(hz, -.22, -.70, 0., 1.) * rng(hx, -.050, -.028, 0., 1.))); gl_Position = hid ? vec4(0., 0., 3., 1.) : project(p);
 }`;
 export const furFS = FRAME + AMBIENT + LIGHT + OUT + `
 in vec3 vP, vT, vN, vCol; in float vIc; uniform float uBib, uSelf;
@@ -491,6 +498,27 @@ void main() {
   c += S * wr * in_ * (s1 * .055 + s2 * .9 * vCol) + S * vCol * 2.2 * pow(max(dot(-V, L), 0.), 5.) * smoothstep(-.7, .2, nl) * vIc;
   vec3 n = normalize(N + T * .25), a = mix(ambient(vP, n), denAmb(n), sunD.w); c += vCol * 2.1 * a * mix(.30, 1.05, vIc) + a * .014 * vIc + vCol * 2.1 * vec3(1., .85, .66) * uBib * max(dot(N, V), 0.) * mix(.3, 1., vIc);
   o = vec4(c, 0.);
+}`;
+
+// ---------------------------------------------------------------- her whole body from outside: every hair brings its own colour
+export const coatVS = furVS.replace('in vec2 aUv;', 'in vec2 aUv; in uint aId;').replace(/float h = min\(hue, 1\.\);[\s\S]*?vCol = hsv\(c, \.513, 1\.08, 1\.3\)[^;]*;/, `
+  vec3 c = vec3(float(aId >> 16 & 255u), float(aId >> 8 & 255u), float(aId & 255u)) / 255.; c *= c;
+  float pale = smoothstep(.10, .30, c.g); c = mix(c * mix(vec3(.34, .30, .30), vec3(.74, .70, .64), pale), c, smoothstep(.04, .55, ic)); float band = fract(hue * 7.31); c = mix(c, c * 1.5 + .006 * smoothstep(.01, .04, c.g), step(.45, band) * smoothstep(.62, .95, ic)); if (band < .10) c = mix(c, c * .35, smoothstep(.4, .8, ic)); vCol = c * 1.12;`);
+export const coatFS = furFS.replace('uniform float uBib, uSelf;', 'uniform float uBib, uSelf, uShow;').replace('void main() {\n', 'void main() {\n  float seen = uShow * smoothstep(.06, .17, length(eye.xyz - vP)); if (seen < .99 && ign(gl_FragCoord.xy + misc.y * 3.1) > seen) discard;\n');
+export const hideFS = FRAME + AMBIENT + LIGHT + OUT + `
+in vec3 vP, vN, vL; in float vC; uniform float uClaw, uShow, uLids; uniform int uKind;
+void main() {
+  float seen = uShow * smoothstep(.06, .17, length(eye.xyz - vP)); if (seen < .99 && ign(gl_FragCoord.xy + misc.y * 3.1) > seen) discard;
+  vec3 V = normalize(eye.xyz - vP), N = normalize(vN); if (dot(N, V) < 0.) N = -N; float sun = misc.z * nearSun(vP, N);
+  if (uKind == 0) {                                            // skin under the coat: russet, pale below, dark on toes and claws
+    vec3 col = vC > 0. ? mix(vec3(.060, .021, .0070), vec3(.24, .185, .130), vC) : mix(vec3(.060, .021, .0070), vec3(.020, .012, .009), -vC); float n = fbm(vL * 900.); col *= mix(.7, 1.25, n); float claw = step(vC, -.9);
+    o = vec4(lit(vP, N, V, col, mix(.9, .28, claw), mix(.08, .5, claw), 0., vec3(0.), sun, .8), 0.); return;
+  }
+  bool nose = abs(vC) < .5; vec3 col = nose ? vec3(.050, .026, .021) * mix(.7, 1.3, fbm(vL * 2600.)) : vec3(.0095, .0050, .0032); vec3 R = reflect(-V, N); float fr = .022 + .978 * pow(1. - max(dot(N, V), 0.), 5.);
+  if (nose) { o = vec4(lit(vP, N, V, col, .38, .6, 0., vec3(0.), sun, .9), 0.); return; }
+  float lid = (vL.z - ${'.0388'}) / .0051; if (abs(lid) > 1.02 - uLids * 1.1) { o = vec4(lit(vP, N, V, vec3(.075, .034, .017), .7, .2, 0., vec3(0.), sun, .8), 0.); return; }
+  float iris = smoothstep(.55, .95, max(dot(N, V), 0.)); col = mix(col, vec3(.030, .0135, .0060), 1. - iris); vec3 sky = ambient(vP, R); float up = smoothstep(.12, .55, R.z + .25 * (vnoise(R * 7.) - .5));
+  o = vec4(col * ambient(vP, N) * .7 + sky * fr * mix(.35, 2.1, up) + sunC.rgb * sun * (ggx(N, V, .10, .05) * 1.6 + pow(max(dot(R, sunD.xyz), 0.), 260.) * 1.2), 0.);
 }`;
 
 // ---------------------------------------------------------------- sky and far wood, dust

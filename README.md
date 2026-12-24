@@ -1,12 +1,12 @@
 # Squirrel View, the game
 
-A first-person game about a red squirrel in an autumn oak wood. Climb any tree in a wood 33 metres across, leap from one to the next, and carry eight acorns home to the hollow. A hawk works this wood, and it can take you three times before you stay down.
+A game about a red squirrel in an autumn oak wood, with the camera close behind her. Climb any tree in a wood 33 metres across, leap from one to the next, and carry eight acorns home to the hollow. A hawk works this wood, and it can take you three times before you stay down.
 
-![Mushrooms and oak leaves at squirrel height](docs/ground.jpg)
+![She sits up on her limb, the hollow behind her](docs/portrait.jpg)
 
-![Leaping towards the neighbouring oak, both forepaws out](docs/leap.jpg)
+![Leaping towards the next oak, both forepaws out](docs/leap.jpg)
 
-It is made from the code of [Squirrel View](https://github.com/Zambrini/squirrel-view-opus-5-6) by Zambrini, a 30-second film built with Python and Blender. The oaks, leaves, moss, furred paws, hawk, sounds, lens and sunlight are the film's own, baked down to run live in a browser.
+It is made from the code of [Squirrel View](https://github.com/Zambrini/squirrel-view-opus-5-6) by Zambrini, a 30-second film built with Python and Blender. The oaks, leaves, moss, furred paws, hawk, sounds, lens and sunlight are the film's own, baked down to run live in a browser. The film looks through her eyes and never shows her, so the rest of the squirrel was made for the game.
 
 ## Play
 
@@ -21,8 +21,8 @@ Then open http://127.0.0.1:8000.
 | | |
 |---|---|
 | W A S D | Run and climb. Run straight at a tree to go up it, or past it to slip round |
-| Mouse, or left and right arrows | Steer |
-| Hold right-click and move the mouse | Look around freely, even behind you, while you keep running |
+| Mouse, or left and right arrows | Look and steer: she runs where you look |
+| Hold right-click and move the mouse | Look round her while she keeps her course |
 | Shift | Sprint |
 | Space | Leap. A ring marks the branch or trunk you would land on; with no ring she just jumps |
 | E | Pick up, go in, go out |

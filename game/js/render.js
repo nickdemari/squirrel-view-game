@@ -7,7 +7,7 @@ import * as World from './world.js';
 import { P, W } from './world.js';
 import * as Paw from './paw.js';
 
-const F = new Float32Array(21 * 4), LENS = 2.3333;
+const F = new Float32Array(22 * 4), LENS = 2.3333;
 let ubo, T = null, SH, LUT, ex = 0, fo = 0, E, FO, c1 = null, bodyVao, prev = null, frame = 0;
 export const R = { w: 0, h: 0, scale: 1, lens: 1, fur: 1, detail: 1, exposure: [-.6, .9, 0], stop: .0009, focus: 0, focusSpeed: 6, nearFocus: .07, lid: [0, 1, 0, 0], fx: [.45, .34], shutter: .5, first: true, shafts: true, dof: true };
 
@@ -48,26 +48,26 @@ export function draw(dt, t, cam, S) {                          // S: squirrel, a
   if (!prev || R.first) prev = { right, up, back, eye, lx, ly };
   const cut = V.dist(prev.eye, eye) > .6;
   F.set([...right, lx, ...up, ly, ...back, t, ...eye, S.wind], 0); F.set([...SUN, S.inside, 3.024, 2.510, 1.875, 1], 16);
-  light(6, V.mad(eye, fwd, S.inside ? 0 : .28), .85, 2.6, 4096);
+  light(6, S.fig ? S.pose.C : V.mad(eye, fwd, S.inside ? 0 : .28), .85, 2.6, 4096);
   if (!c1 || V.dist(c1, eye) > .9) { c1 = V.mad(eye, fwd, .8); light(9, c1, 4.6, 8, 4096); c1 = [...eye]; W.redo = true; }
   const q = cut ? { right, up, back, eye, lx, ly } : prev; F.set([...q.right, q.lx, ...q.up, q.ly, ...q.back, 0, ...q.eye, 0], 48);
-  F.set([R.w, R.h, 1 / R.w, 1 / R.h, ...S.hawk.p, S.hawk.on, ...S.hawk.f, S.hawk.fold, ...S.body, S.part, R.detail, frame % 1024, S.sun, R.shutter], 64);
+  F.set([R.w, R.h, 1 / R.w, 1 / R.h, ...S.hawk.p, S.hawk.on, ...S.hawk.f, S.hawk.fold, ...S.body, S.part, R.detail, frame % 1024, S.sun, R.shutter, ...(S.fig ? S.pose.C : [0, 0, 0]), S.fig ? S.show : 0], 64);
   gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F); prev = { right, up, back, eye, lx, ly };
   W.tris = 0; W.calls = 0; W.Q = R.detail; W.logM ??= S.logM; gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
 
   World.sag(S.sag || 0);
   // near shadows: a crisp one that follows her, a wide one redrawn when she has moved on
-  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); const c0 = V.mad(eye, fwd, .28);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); const c0 = S.fig ? S.pose.C : V.mad(eye, fwd, .28);
   G.into(SH[0], gl.DEPTH_BUFFER_BIT);
-  if (S.inside < .5) { World.selectShadow('s0', c0, 1.0); World.drawShadow('s0', 1, c0, 1.0); P.propS.use({ uPass: 1, uInst: 0, uM: S.bodyM }); gl.bindVertexArray(bodyVao.id); gl.drawElements(gl.TRIANGLES, bodyVao.index.n, bodyVao.index.type, 0); for (const a of S.acorns) if (V.dist(a.p, eye) < 1.3) { P.propS.set({ uM: a.m }); gl.bindVertexArray(W.acorn.id); gl.drawElements(gl.TRIANGLES, W.acorn.index.n, W.acorn.index.type, 0); } }
-  if (S.armsOn) Paw.shadow(S.arms, 1); if (S.trunk && S.inside < .5) S.trunk.shadow(1, R.fur);
+  if (S.inside < .5) { World.selectShadow('s0', c0, 1.0); World.drawShadow('s0', 1, c0, 1.0); P.propS.use({ uPass: 1, uInst: 0, uM: S.bodyM }); if (!S.fig) { gl.bindVertexArray(bodyVao.id); gl.drawElements(gl.TRIANGLES, bodyVao.index.n, bodyVao.index.type, 0); } for (const a of S.acorns) if (V.dist(a.p, eye) < 1.3) { P.propS.set({ uM: a.m }); gl.bindVertexArray(W.acorn.id); gl.drawElements(gl.TRIANGLES, W.acorn.index.n, W.acorn.index.type, 0); } }
+  if (S.armsOn) Paw.shadow(S.arms, 1); if (S.fig) S.fig.shadow(S.pose, 1); else if (S.trunk && S.inside < .5) S.trunk.shadow(1, R.fur);
   if (W.redo && S.inside < .5) { W.redo = false; G.into(SH[1], gl.DEPTH_BUFFER_BIT); World.selectShadow('s1', V.mad(eye, fwd, .8), 5.4); World.drawShadow('s1', 2, eye, 5.4); }
   gl.disable(gl.POLYGON_OFFSET_FILL);
 
   // the picture
   G.bind('tS0', SH[0].depth); G.bind('tS1', SH[1].depth); G.bind('tPlay', W.tPlay); G.bind('tWide', W.tWide); G.bind('tShaft', W.tShaft); for (const k in W.tex) G.bind(k, W.tex[k]);
   G.into(T.ms, gl.DEPTH_BUFFER_BIT); World.select(eye, fwd);
-  if (S.armsOn) Paw.draw(S.arms, R.fur, S.bib || 0); if (S.trunk && S.inside < .5 && S.trunk.seen(cam)) S.trunk.draw();
+  if (S.armsOn && (!S.fig || S.show > .3)) Paw.draw(S.arms, R.fur, S.bib || 0, S.fig ? 1 : 0); if (S.fig) S.fig.draw(S.pose, R.fur, S.show); else if (S.trunk && S.inside < .5 && S.trunk.seen(cam)) S.trunk.draw();
   for (const a of S.acorns) { P.acorn.use({ uPass: 0, uInst: 0, uM: a.m, uS: a.s, uBib: a.bib || 0 }); gl.bindVertexArray(W.acorn.id); gl.drawElements(gl.TRIANGLES, W.acorn.index.n, W.acorn.index.type, 0); }
   if (V.dist(eye, [.2, 0, 6.56]) < 2.6) World.drawDen(S.holeSun);
   World.drawWorld(eye, fwd, S.inside > .5);

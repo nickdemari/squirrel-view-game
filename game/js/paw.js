@@ -59,10 +59,10 @@ export function shadow(L, pass) {
   P.skinS.use({ uPass: pass, uClaw: 0 });
   for (const p of L) { P.skinS.set({ uBone: p.u, uSide: p.side }); gl.bindVertexArray(skin.id); gl.drawElements(gl.TRIANGLES, skin.index.n, skin.index.type, 0); }
 }
-export function draw(L, share, bib) {
+export function draw(L, share, bib, red = 0) {
   for (const p of L) {
     P.skin.use({ uPass: 0, uBone: p.u, uSide: p.side, uClaw: 0, uNear: .030, uSelf: 0 }); gl.bindVertexArray(skin.id); gl.drawElements(gl.TRIANGLES, skin.index.n, skin.index.type, 0);
     P.skin.set({ uClaw: 1 }); gl.bindVertexArray(claw.id); gl.drawElements(gl.TRIANGLES, claw.index.n, claw.index.type, 0);
-    P.fur.use({ uPass: 0, uBone: p.u, uSide: p.side, uWide: Math.sqrt(1 / share), uBib: bib, uNear: .030, uSelf: 0 }); gl.bindVertexArray(fur.id); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 8, Math.round(nHair * share)); W.tris += 6 * nHair * share;
+    P.fur.use({ uPass: 0, uBone: p.u, uSide: p.side, uWide: Math.sqrt(1 / share), uBib: bib, uNear: .030, uSelf: 0, uRed: red }); gl.bindVertexArray(fur.id); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 8, Math.round(nHair * share)); W.tris += 6 * nHair * share;
   }
 }

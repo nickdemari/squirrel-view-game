@@ -9,6 +9,7 @@ import * as Surf from './surfaces.js';
 import * as Wood from './wood.js';
 import * as Snd from './audio.js';
 import { Body } from './body.js';
+import { Figure } from './figure.js';
 
 const GOAL = 8, NERVE = 3, START = 3, Z = [0, 0, 1], MOUTH = [.300, 0, 6.565];
 const rz = a => M.rot(Z, a), ry = a => M.rot([0, 1, 0], a), rx = a => M.rot([1, 0, 0], a);
@@ -24,7 +25,7 @@ function camera(eye, F, U, roll = 0) { const back = V.mul(F, -1), x = V.unit(V.c
 
 export class Game {
   constructor(she, dat, $) {
-    this.she = she; this.$ = $; this.floor = dat.floor; this.trunk = new Body(); this.mode = 'title'; this.t = 0; this.sun = 1; this.lid = 0; this.hurt = 0; this.slow = 1; this.runs = 0; this.calm = 1; this.speed = 1; this.sniff = 0; this.items = []; this.stored = 0; this.wt = 20; this.hint = ''; this.msg = ''; this.msgT = 0; this.near = null; this.in_ = 0;
+    she.third = true; this.she = she; this.$ = $; this.floor = dat.floor; this.trunk = new Body(); this.fig = new Figure(); this.lens = 1.42; this.mode = 'title'; this.t = 0; this.sun = 1; this.lid = 0; this.hurt = 0; this.slow = 1; this.runs = 0; this.calm = 1; this.speed = 1; this.sniff = 0; this.items = []; this.stored = 0; this.wt = 20; this.hint = ''; this.msg = ''; this.msgT = 0; this.near = null; this.in_ = 0;
     this.hawk = { st: 'away', t: 0, next: 1e9, on: 0, p: [0, 0, 60], f: [1, 0, 0], u: Z, fold: 0, alert: 0, a: 0, c: [0, 0] };
     const f = dat.floor.ferns_p.f; this.ferns = []; for (let i = 0; i < f.length; i += 3) if (Math.hypot(f[i] - Wood.REGION.x, f[i + 1] - Wood.REGION.y) < Wood.REGION.r + 1) this.ferns.push([f[i], f[i + 1]]);
     try { this.best = JSON.parse(localStorage.getItem('squirrel-view') || '{}'); } catch { this.best = {}; }
@@ -49,7 +50,7 @@ export class Game {
   begin() {
     this.runs++; this.place(this.runs === 1 && !this.best.plays ? 11 : 11 + Math.floor(Math.random() * 1e6)); this.save({ plays: (this.best.plays || 0) + 1 }); this.stored = 0; this.nerve = NERVE; this.time = 0; this.carry = null; this.stats = { leap: 0, dodge: 0 }; this.told = {}; this.she.reset(); Object.assign(this.hawk, { st: 'away', next: 46, on: 0, alert: 0 }); this.sniff = 0; this.pick = null; this.bib = 0; this.sit = null; this.done = 0; this.msgT = 0; this.ui(); this.go('wake');
   }
-  go(m, o = {}) { this.mode = m; this.t = 0; this.posed = 0; Object.assign(this, o); if (m === 'enter') { const c = this.cam; this.from = { eye: c.eye, f: c.fwd, u: c.up }; } if (m === 'exit') this.from = { eye: this.cam.eye, f: this.cam.fwd, u: this.cam.up }; this.$('hud').hidden = m === 'title' || m === 'over'; }
+  go(m, o = {}) { this.mode = m; this.t = 0; this.posed = 0; Object.assign(this, o); if (m === 'enter') { const c = this.cam, she = this.she; this.from = { eye: c.eye, f: c.fwd, u: c.up }; this.pre = null; if (she.third && she.shown > .05) { const e = V.add(she.pose.hj, [0, 0, .02]); this.pre = { ...this.from, t: 0, k: 0 }; this.from = { eye: e, f: V.unit(V.sub(MOUTH, e)), u: Z }; } } if (m === 'exit') this.from = { eye: this.cam.eye, f: this.cam.fwd, u: this.cam.up }; this.$('hud').hidden = m === 'title' || m === 'over'; }
 
   // draws one frame of every kind of place before the start, so that no pipeline has to be built while she runs
   *warm() {
@@ -72,22 +73,30 @@ export class Game {
     const calm = this.calm; R.shutter = .5 * calm; R.lens = 1; R.focus = 0; R.nearFocus = .16; R.focusSpeed = 6; R.stop = .00085; R.exposure = [-.55, .85, 0]; let lid = 0;
 
     if (this.mode === 'title' || this.mode === 'over') {
-      if (this.t < dt * 2 || !this.posed) { this.posed = 1; she.reset(); she.place([2.35, 0, 6.75], [1, .04, 0], -5 * D); W.redo = true; } she.step(sdt, { x: 0, y: 0 }); she.pitch = (-6 + 2.5 * Math.sin(wall * .21)) * D; const f0 = she.f; she.f = V.unit(M.app(M.rot(she.up, .16 * Math.sin(wall * .13)), f0)); cam = she.view(dt, 1); she.f = f0; R.nearFocus = .4;
+      if (this.t < dt * 2 || !this.posed) { this.posed = 1; she.reset(); she.place([2.35, 0, 6.75], [1, .04, 0], -5 * D); W.redo = true; } if (this.t < dt * 2) she.pose.idle = 9; she.step(sdt, { x: 0, y: 0 }); she.gaze(V.unit([1, .5 * Math.sin(wall * .31), -.06])); she.follow(dt, 1); cam = this.portrait(wall); this.lens = 1.42; R.nearFocus = .4;
       lid = this.start ? ss(0, .45, this.start += dt) : ss(1.2, 0, this.t); if (this.start > .6) { this.start = 0; this.begin(); }
-    } else if (this.mode === 'play') cam = this.play(dt, sdt, inp);
+    } else if (this.mode === 'play') { cam = this.play(dt, sdt, inp); this.lens += (1.42 - this.lens) * damp(dt, 3.2); R.nearFocus = mix(.16, .45, she.shown || 0); }
     else {
-      const o = this['at_' + this.mode](dt, inp); cam = camera(o.eye, V.unit(o.f), o.u || Z, o.roll || 0); inside = o.inside ?? ss(.30, .235, o.eye[0]); lid = o.lid || 0; const f = V.unit([cam.fwd[0], cam.fwd[1], cam.fwd[2] * .3]); she.body = { eye: o.eye, f, u: V.perp(Z, f), r: V.cross(f, V.perp(Z, f)) }; she.paws(dt); R.shutter *= .7;
+      const o = this['at_' + this.mode](dt, inp); if (this.mode === 'enter' && this.pre) this.lens = mix(1.42, 1, this.pre.k); else if (this.mode !== 'caught') this.lens = 1; cam = camera(o.eye, V.unit(o.f), o.u || Z, o.roll || 0); inside = o.inside ?? ss(.30, .235, o.eye[0]); lid = o.lid || 0; const f = V.unit([cam.fwd[0], cam.fwd[1], cam.fwd[2] * .3]); she.body = { eye: o.eye, f, u: V.perp(Z, f), r: V.cross(f, V.perp(Z, f)) }; if (!(this.mode === 'enter' && this.pre) && this.mode !== 'caught') she.paws(dt); R.shutter *= .7;
     }
-    if (!cam) return; this.cam = cam; this.in_ = inside; const b = she.body;
+    if (!cam) return; R.lens = this.lens; if (this.probe) { cam = this.probe(cam); R.lens = 1.42; } this.cam = cam; this.in_ = inside; const b = she.body;
     if (inside > .5) { R.exposure = [.9, 2.7, .35]; R.nearFocus = .06; R.stop = .0012; if (this.focus) R.focus = this.focus; }
-    if (this.mode === 'play' && she.hold > .3) { R.focus = V.dist(cam.eye, she.acorn); R.stop = .0010; }
-    this.blinkT = (this.blinkT ?? 4) - dt; if (this.blinkT < 0) this.blinkT = 5 + Math.random() * 7; const bl = this.blinkT < .16 && this.mode !== 'title' && this.mode !== 'over' && she.mode !== 'air' ? Math.sin(this.blinkT / .16 * Math.PI) * .9 : 0;
+    if (this.mode === 'play' && she.hold > .3 && !she.third) { R.focus = V.dist(cam.eye, she.acorn); R.stop = .0010; }
+    this.blinkT = (this.blinkT ?? 4) - dt; if (this.blinkT < 0) this.blinkT = 5 + Math.random() * 7; const bl = this.blinkT < .16 && this.mode !== 'title' && this.mode !== 'over' && this.mode !== 'play' ? Math.sin(this.blinkT / .16 * Math.PI) * .9 : 0;
     this.hurt *= Math.exp(-dt * 1.5); this.lid = Math.max(lid, bl * calm); R.lid = [this.lid, 1, clamp(this.hurt), clamp(this.sniff > 0 ? Math.min(1, this.sniff * 2) : 0)]; const al = clamp(this.hawk.alert); R.fx = [.45, .34 + .5 * al];
     const sun = inside > .5 ? 1 : Surf.sunOn(b.eye); this.sun += (sun - this.sun) * damp(dt, 14); this.sky(dt, sdt);
-    if (!R.skip) this.trunk.pose(she, dt); const list = []; for (const a of this.items) if (a.st !== 'mouth' && V.dist(a.p, cam.eye) < 14) list.push(a);
+    const seen = she.third && (this.mode === 'play' || this.mode === 'title' || this.mode === 'over' || (this.mode === 'caught' && this.t < .3) || (this.mode === 'enter' && !!this.pre)), show = this.probe || this.mode === 'title' || this.mode === 'over' ? 1 : this.pre && this.mode === 'enter' ? (she.shown || 0) * (1 - this.pre.k) : she.shown;
+    if (!R.skip && !seen) this.trunk.pose(she, dt); const list = []; for (const a of this.items) if (a.st !== 'mouth' && V.dist(a.p, cam.eye) < 14) list.push(a);
+    if (seen && this.carry) { const Rh = she.pose.Rh, m = M.mul(Rh, M.mul(rz(1.57), rx(.25))); list.push({ p: V.add(she.pose.mouth, M.app(Rh, [.004, 0, -.004])), m: M.mat4(m, V.add(she.pose.mouth, M.app(Rh, [.004, 0, -.004]))), s: [this.sun, .95, 0, 0] }); }
     if (cam.eye[0] < 2.4 && cam.eye[2] > 5) for (let i = 0; i < START + this.stored; i++) { const c = W.cache[i]; list.push({ p: c.p, m: c.m4 ??= M.mat4(c.m, c.p), s: [1, .5, 0, 1] }); }
-    Ren.draw(dt || 1e-4, wall, cam, { wind: this.wt, inside, sag: Surf.S.sag, hawk: { p: this.hawk.p, on: this.hawk.on, f: this.hawk.f, fold: this.hawk.fold, parts: this.hawk.st === 'away' ? null : this.bird() }, body: V.mad(b.eye, Z, -.026), part: this.mode === 'play' && she.kind === 'ground' ? 1 : .6, sun: this.sun, holeSun: 1, arms: she.L, armsOn: true, trunk: this.trunk, bib: this.bib || 0, acorns: list, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: this.sniff > 0 ? () => this.scent(cam) : null });
+    Ren.draw(dt || 1e-4, wall, cam, { wind: this.wt, inside, sag: Surf.S.sag, hawk: { p: this.hawk.p, on: this.hawk.on, f: this.hawk.f, fold: this.hawk.fold, parts: this.hawk.st === 'away' ? null : this.bird() }, body: seen ? she.p : V.mad(b.eye, Z, -.026), part: this.mode === 'play' && she.kind === 'ground' ? 1 : .6, sun: this.sun, holeSun: 1, arms: she.L, armsOn: true, trunk: this.trunk, fig: seen ? this.fig : null, pose: she.pose, show, bib: this.bib || 0, acorns: list, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: this.sniff > 0 ? () => this.scent(cam) : null });
     if (!this.paused) this.hear(dt, cam); this.show(dt);
+  }
+
+  // her portrait behind the menu: from the front, a little below her eyes, she on the right where the words are not
+  portrait(wall) {
+    const she = this.she, P = she.pose, a = (152 + 9 * Math.sin(wall * .11)) * D, e = (3 + 2 * Math.sin(wall * .17)) * D, h = V.perp(she.f, Z), l = V.cross(Z, h), d = V.add(V.mul(V.add(V.mul(h, -Math.cos(a)), V.mul(l, -Math.sin(a))), Math.cos(e)), V.mul(Z, Math.sin(e))), wide = innerWidth > 900 ? 1 : 0, dist = wide ? .50 : .62, fwd = V.mul(d, -1), right = V.unit(V.cross(fwd, Z)), c = V.add(V.lerp(P.C, P.P, .35), V.add(V.mul(right, -.115 * wide), [0, 0, wide ? .012 : -.06]));
+    return { eye: V.mad(c, d, dist), fwd, right, up: V.cross(right, fwd), back: d };
   }
 
   // ---------------------------------------------------------------- running free
@@ -98,20 +107,20 @@ export class Game {
     const was = she.mode; if (inp.jump) she.jump();
     if (inp.sniff && this.sniff <= 0) { this.sniff = 4.5; Snd.play('sniff', { g: .5 }); this.told.sniff = 1; }
     this.sniff = Math.max(0, this.sniff - dt); she.step(sdt, inp); if (was === 'run' && she.mode === 'air' && she.ev.some(v => v[0] === 'leap')) { this.pick && this.stow(); Snd.play('leap', { g: .7 }); } if (she.mode === 'run' && !this.pick) she.aim(); else she.goal = null;
-    const cam = she.view(dt, this.calm), e = cam.eye; let near = null, nd = .19;
-    for (const a of this.items) { a.s[2] = 0; if (a.st !== 'lie') continue; const d = V.dist(a.p, e), l = V.unit(V.sub(a.p, e)); a.s[2] = this.sniff > 0 ? .5 * Math.min(1, this.sniff) : d < 1.6 ? .10 * (1 - d / 1.6) * (1 + Math.sin(this.wt * 3)) : 0; if (d < nd && V.dot(l, cam.fwd) > -.1) { nd = d; near = a; } }
+    const cam = she.view(dt, this.calm), e = she.third ? she.body.eye : cam.eye; let near = null, nd = she.third ? .17 : .19;
+    for (const a of this.items) { a.s[2] = 0; if (a.st !== 'lie') continue; const d = V.dist(a.p, e), l = V.unit(V.sub(a.p, e)); a.s[2] = this.sniff > 0 ? .5 * Math.min(1, this.sniff) : d < 1.6 ? .10 * (1 - d / 1.6) * (1 + Math.sin(this.wt * 3)) : 0; if (d < nd && (she.third || V.dot(l, cam.fwd) > -.1)) { nd = d; near = a; } }
     const home = V.dist(e, MOUTH), atDoor = home < .36 && e[0] > .2; this.near = near && !this.carry && !this.pick ? near : null; this.door = atDoor;
     if (this.pick) this.lift(dt, cam); else if (this.near && inp.use) this.grab(this.near); else if (atDoor && (inp.use || (this.carry && home < .27 && inp.y > .2 && V.dot(cam.fwd, V.unit(V.sub(MOUTH, e))) > .5))) this.go('enter');
-    this.hunt(dt, sdt, cam); return cam;
+    this.hunt(dt, sdt, she.third ? { ...cam, eye: e } : cam); return cam;
   }
-  grab(a) { this.pick = { a, t: 0, p0: [...a.p], m0: a.m0 }; a.st = 'hand'; this.she.acorn = [...a.p]; Snd.play('rustle', { g: .35 }); Snd.play('shell', { g: .4, slot: 1, delay: .22 }); }
+  grab(a) { this.pick = { a, t: 0, p0: [...a.p], m0: a.m0 }; if (this.she.third) this.she.v = 0; a.st = 'hand'; this.she.acorn = [...a.p]; Snd.play('rustle', { g: .35 }); Snd.play('shell', { g: .4, slot: 1, delay: .22 }); }
   lift(dt) {                                                   // both hands down, up to the nose, a turn, and into the mouth
-    const k = this.pick, she = this.she, b = she.body, t = k.t += dt, a = k.a, up = ss(.26, .72, t), eat = ss(1.45, 1.72, t), hold = V.mad(V.mad(b.eye, b.f, .0605), b.u, -.0235), mouth = V.mad(V.mad(b.eye, b.u, -.058), b.f, .012), l = V.mul(b.r, -1);
-    let p = V.mad(V.lerp(k.p0, hold, up), b.u, .010 * Math.sin(Math.PI * up)); p = V.lerp(p, mouth, eat); const h = M.mul(M.mul(M.cols(b.f, l, b.u), M.mul(rz(-.5 + .7 * ss(.6, 1.0, t)), ry(.66 - .55 * ss(.65, .95, t)))), rz(1.2 * ss(.62, .92, t) + 1.4 * ss(1.0, 1.3, t))); a.m = M.mat4(M.slerp(k.m0, h, up), p); a.p = p; a.s = [this.sun, .95, 0, 0]; this.bib = a.bib = (.18 + .62 * this.sun) * up;
+    const k = this.pick, she = this.she, b = she.body, t = k.t += dt, a = k.a, up = ss(.26, .72, t), eat = ss(1.45, 1.72, t), out = she.third, hold = out ? V.mad(V.mad(she.pose.mouth, b.f, .020), b.u, -.017) : V.mad(V.mad(b.eye, b.f, .0605), b.u, -.0235), mouth = out ? she.pose.mouth : V.mad(V.mad(b.eye, b.u, -.058), b.f, .012), l = V.mul(b.r, -1); if (out) { she.wants = t > .22 && t < 1.74; const d = V.sub(k.p0, she.p), g = V.sub(d, V.mul(she.up, V.dot(d, she.up))); if (t < .4 && V.len(g) > .02) she.f = V.perp(V.lerp(she.f, V.unit(g), damp(dt, 14)), she.up); }
+    let p = V.mad(V.lerp(k.p0, hold, up), b.u, .010 * Math.sin(Math.PI * up)); p = V.lerp(p, mouth, eat); const h = M.mul(M.mul(M.cols(b.f, l, b.u), M.mul(rz(-.5 + .7 * ss(.6, 1.0, t)), ry(.66 - .55 * ss(.65, .95, t)))), rz(1.2 * ss(.62, .92, t) + 1.4 * ss(1.0, 1.3, t))); a.m = M.mat4(M.slerp(k.m0, h, up), p); a.p = p; a.s = [this.sun, .95, 0, 0]; this.bib = a.bib = out ? 0 : (.18 + .62 * this.sun) * up;
     she.acorn = p; she.hold = ss(.02, .24, t) * (1 - ss(1.55, 1.80, t)); she.twirl = t > .55 ? t - .45 : 0; const aim = mix(Math.max(-52, Math.min(-14, she.pitch / D)), -19, ss(.2, .7, t)); she.pitch += (aim * D - she.pitch) * damp(dt, 7);
     if (t > .7 && !k.a1) { k.a1 = 1; Snd.play('shell', { g: .35, slot: 3 }); } if (t > 1.05 && !k.a2) { k.a2 = 1; Snd.play('shell', { g: .3, slot: 4 }); } if (t > 1.85) this.stow();
   }
-  stow() { const a = this.pick.a; a.st = 'mouth'; a.bib = 0; this.bib = 0; this.carry = a; this.pick = null; this.she.hold = 0; this.she.twirl = 0; W.redo = true; this.ui(); }
+  stow() { const a = this.pick.a; a.st = 'mouth'; a.bib = 0; this.bib = 0; this.carry = a; this.pick = null; this.she.hold = 0; this.she.twirl = 0; this.she.wants = false; W.redo = true; this.ui(); }
 
   // ---------------------------------------------------------------- the hollow: small scripted walks in the film's own steps
   at_wake() {
@@ -126,9 +135,10 @@ export class Game {
   at_exit() {
     const t = this.t, end = limbAxis(.60), K = [[0, this.from.eye], [.28, [.150, .004, 6.560]], [.52, [.215, -.003, 6.567]], [.72, [.272, -.005, 6.570]], [.92, [.330, .000, 6.580]], [1.30, [end[0], end[1], end[2] + .155]]]; if (t > .3 && !this.br) { this.br = 1; Snd.play('rustle', { g: .22 }); }
     const f = swing(this.from.f, V.unit([1, .02, -.10 - .10 * ss(.6, 1.1, t)]), ss(0, .45, t));
-    if (t > 1.30) { this.br = 0; const she = this.she; she.place([.60, 0, end[2] + .14], [1, .02, 0], -9 * D); she.den = false; she.airK = 0; this.mode = 'play'; this.t = 0; W.redo = true; } return { eye: curve(K, Math.min(t, 1.3)), f };
+    if (t > 1.30) { this.br = 0; const she = this.she; she.place([.60, 0, end[2] + .14], [1, .02, 0], -9 * D); she.den = false; she.airK = 0; she.boom = null; she.emerge = true; she.aimAt(V.unit([1, .02, -.14])); this.mode = 'play'; this.t = 0; W.redo = true; } return { eye: curve(K, Math.min(t, 1.3)), f };
   }
-  at_enter() {
+  at_enter(dt) {
+    if (this.pre) { const q = this.pre; q.t += dt; q.k = ss(0, .30, q.t); if (q.t >= .30) { this.pre = null; this.t = 0; } else return { eye: V.lerp(q.eye, this.from.eye, q.k), f: swing(q.f, this.from.f, q.k), u: V.unit(V.lerp(q.u, Z, q.k)), inside: 0 }; }
     const t = this.t, K = [[0, this.from.eye], [.26, [.345, .020, 6.590]], [.46, [.290, .000, 6.574]], [.62, [.240, -.004, 6.567]], [.84, [.180, .000, 6.552]], [1.05, [.160, 0, 6.540]]], pile = this.slot(); if (t > .35 && !this.br) { this.br = 1; Snd.play('rustle', { g: .25 }); }
     const f = t < .5 ? swing(this.from.f, V.unit([-1, -.06, -.10]), ss(0, .34, t)) : swing(V.unit([-1, -.06, -.10]), V.unit(V.sub(pile, [.16, 0, 6.54])), ss(.5, .95, t)), u = V.unit(V.lerp(this.from.u, Z, ss(0, .4, t)));
     if (t > 1.05) { this.br = 0; if (this.carry) this.go('stash'); else this.go('turn', { from: { eye: K[5][1], f, u: Z } }); } return { eye: curve(K, Math.min(t, 1.05)), f, u };
@@ -157,7 +167,7 @@ export class Game {
     for (const h of [.10, .20, .32]) { const q = V.mad(e, V.unit([SUN[0] * .4, SUN[1] * .4, 1]), h); S.keep = -1; S.skip = .055; if (Surf.field(q, 1) < .008) r = .9; S.skip = 0; if (r) return r; } return 0;
   }
   hunt(dt, sdt, cam) {
-    const h = this.hawk, she = this.she, e = cam.eye, safe = this.mode !== 'play'; h.t += dt;
+    const h = this.hawk, she = this.she, e = cam.eye, safe = this.mode !== 'play'; h.t += dt; she.wary = h.st === 'away' || h.st === 'leave' ? 0 : 1;
     if (this.mode === 'over') return; if (h.st === 'away') { if (this.time > h.next && !safe && she.mode === 'run') { h.st = 'warn'; h.t = 0; h.a = Math.random() * 6.28; h.c = [e[0], e[1]]; Snd.play('jay', { g: .9, pan: Math.random() - .5, bus: 'far' }); if (!this.told.hawk) this.say('A jay screams. Hide under ferns, or hold still.', 6); } return; }
     const cov = this.hidden(e), still = she.v < .07 && she.mode === 'run' && !this.pick, seen = safe ? 0 : (1 - cov) * (still ? .10 : she.mode === 'air' ? 1.1 : .35 + .55 * Math.min(she.v, 2.8)) * (e[2] > 5 ? .7 : 1); this.cov = safe ? 1 : cov; this.still = still;
     const H = 5.2, sx = SUN[0] / SUN[2] * H, sy = SUN[1] / SUN[2] * H, k = damp(dt, .9); h.c = [h.c[0] + (e[0] - h.c[0]) * k, h.c[1] + (e[1] - h.c[1]) * k]; const old = h.p; let p;
@@ -189,7 +199,7 @@ export class Game {
 
   // ---------------------------------------------------------------- scent, sound, words
   scent(cam) {
-    const n = V.mad(V.mad(cam.eye, cam.fwd, .22), cam.up, -.05), l = Math.min(1, this.sniff, (4.5 - this.sniff) * 2), T = this.carry ? [[[.42, 0, 6.58], [.62, .85, .16]]] : this.items.filter(a => a.st === 'lie').sort((a, b) => V.dist(a.p, cam.eye) - V.dist(b.p, cam.eye)).slice(0, 3).map(a => [a.p, [1.15, .42, .06]]);
+    const n = this.she.third && this.she.shown > .3 ? this.she.pose.mouth : V.mad(V.mad(cam.eye, cam.fwd, .22), cam.up, -.05), l = Math.min(1, this.sniff, (4.5 - this.sniff) * 2), T = this.carry ? [[[.42, 0, 6.58], [.62, .85, .16]]] : this.items.filter(a => a.st === 'lie').sort((a, b) => V.dist(a.p, cam.eye) - V.dist(b.p, cam.eye)).slice(0, 3).map(a => [a.p, [1.15, .42, .06]]);
     P.scent.use({ uPass: 0 }); G.noArray(); T.forEach(([p, c], i) => { P.scent.set({ uFrom: n, uTo: p, uLife: [l, i], uTint: V.mul(c, this.carry ? 1.1 : [1.2, .7, .45][i]) }); gl.drawArrays(gl.POINTS, 0, Math.round(clamp(V.dist(p, n) * 130, 50, 420))); });
   }
   hear(dt, cam) {
