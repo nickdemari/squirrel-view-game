@@ -1,6 +1,6 @@
 # Squirrel View, the game
 
-A first-person game about a red squirrel in an autumn oak wood. Run on anything, leap the gap between the oaks, and carry eight acorns home to the hollow. A hawk works this wood, and it can take you three times before you stay down.
+A first-person game about a red squirrel in an autumn oak wood. Climb any tree in a wood 33 metres across, leap from one to the next, and carry eight acorns home to the hollow. A hawk works this wood, and it can take you three times before you stay down.
 
 ![Mushrooms and oak leaves at squirrel height](docs/ground.jpg)
 
@@ -20,11 +20,11 @@ Then open http://127.0.0.1:8000.
 
 | | |
 |---|---|
-| W A S D | Run and climb |
+| W A S D | Run and climb. Run straight at a tree to go up it, or past it to slip round |
 | Mouse, or left and right arrows | Steer |
 | Hold right-click and move the mouse | Look around freely, even behind you, while you keep running |
 | Shift | Sprint |
-| Space | Leap |
+| Space | Leap. A ring marks the branch or trunk you would land on; with no ring she just jumps |
 | E | Pick up, go in, go out |
 | Q | Smell for acorns, or for home when you carry one |
 | P or Escape | Pause |

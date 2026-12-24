@@ -36,6 +36,11 @@ function light(o, c, h, dz, n) {
   const tx = 2 * h / n, a = Math.round(V.dot(c, LR) / tx) * tx, b = Math.round(V.dot(c, LU) / tx) * tx, d = V.dot(c, SUN);
   F.set([...V.mul(LR, 1 / h), -a / h, ...V.mul(LU, 1 / h), -b / h, ...V.mul(SUN, -1 / dz), d / dz], o * 4);
 }
+// where a point of the wood falls in the picture: x, y in -1..1 and how large a metre looks there; null behind her
+export function screen(p, cam) {
+  const asp = R.w / R.h, lx = Math.max(LENS, 2.1 / asp) * R.lens, d = V.sub(p, cam.eye), l = V.len(d), x = V.dot(d, cam.right) / l, y = V.dot(d, cam.up) / l, z = V.dot(d, cam.fwd) / l; if (z < .2) return null;
+  const s = Math.sqrt(Math.max(0, .5 - .5 * z)) / (Math.hypot(x, y) + 1e-7); return [x * s * lx, y * s * lx * asp, .5 * lx / l];
+}
 const pass = (to, p, u) => { G.into(to); p.use(u); G.fullscreen(); };
 
 export function draw(dt, t, cam, S) {                          // S: squirrel, arms, inside, items, hawk, sun on her ...

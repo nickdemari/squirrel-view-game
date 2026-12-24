@@ -13,8 +13,9 @@ Serve this folder over HTTP and open it in a desktop browser with WebGL 2:
 ## How it works
 
 - `js/gl.js`, `js/render.js`, `js/shaders.js`: a small WebGL 2 renderer. The film's 100° fisheye is applied per vertex, so no resolution is lost.
-- `js/world.js`: draws the wood from instance tables, with levels of detail chosen every frame.
-- `js/surfaces.js`, `js/squirrel.js`: one distance field to run on, thin limbs as rails, and paws set on the exact relief.
+- `js/world.js`: draws the wood from instance tables, with levels of detail chosen every frame. Close to her, every tree gets bark with real relief, borrowed from the two old oaks, and the dressed ground is repeated all through the wood.
+- `js/wood.js`: every stem and branch within reach, recovered from the tree meshes as centre lines and radii, in a grid for quick look-ups.
+- `js/surfaces.js`, `js/squirrel.js`: one distance field to run on, balance on thin branches, aimed leaps, a head that stays level, and paws set on the exact relief.
 - `js/paw.js`, `js/body.js`: her arms, and the back and tail she sees when she looks round.
 - `js/game.js`: acorns, hoard, hollow and hawk.
 - `assets/`: baked data, about 53 MB.
@@ -35,6 +36,6 @@ Run steps 1 to 4 of `../make.sh` first, so that `../build` exists. Then, with `B
     $PY bake/sounds.py assets/snd
     $PY bake/pack.py $B assets
 
-`node bake/check/leap.mjs` runs the squirrel's body without a picture and checks that every plain leap across the gap lands.
+`node bake/check/leap.mjs` runs the squirrel's body without a picture and checks that every leap lands where the ring promised, that she keeps her balance on every branch, and that fifteen minutes of random running never lose the surface.
 
 MIT License, like the film.

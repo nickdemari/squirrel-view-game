@@ -3,6 +3,8 @@ import * as G from './gl.js';
 import { gl } from './gl.js';
 import * as X from './shaders.js';
 import { V, M, SUN, clamp, ss, rng, groundZ, trunkAxis, NB, D } from './math.js';
+import * as Wood from './wood.js';
+import { relief } from './surfaces.js';
 
 export const P = {};                                           // programs
 export const W = { scatters: {}, Q: 1 };
@@ -13,7 +15,7 @@ export function programs() {
   p('litter', X.litterVS, X.litterFS); p('litterS', X.litterVS, X.cutFS);
   p('herb', X.herbVS, X.herbFS); p('herbS', X.herbVS, X.solidFS);
   p('crown', X.crownVS, X.crownFS); p('wood', X.woodVS, X.woodFS);
-  p('bark', X.barkVS, X.barkFS); p('barkS', X.barkVS, X.solidFS);
+  p('bark', X.barkVS, X.barkFS); p('barkS', X.barkVS, X.solidFS); p('tube', X.tubeVS, X.tubeFS);
   p('ground', X.groundVS, X.groundFS);
   p('shroom', X.propVS, X.shroomFS); p('acorn', X.propVS, X.acornFS); p('hawk', X.propVS, X.hawkFS); p('propS', X.propVS, X.solidFS);
   p('den', X.denVS, X.denFS); p('skin', X.skinVS, X.skinFS); p('skinS', X.skinVS, X.solidFS); p('fur', X.furVS, X.furFS); p('furS', X.furVS, X.solidFS);
@@ -75,23 +77,24 @@ class Scatter {
   }
   list(view) {                                                 // id buffers of one view: per level of detail
     return this.sets[view] ??= this.lods.map(l => {
-      const a = new Uint32Array(this.n), buf = G.buffer(a, gl.DYNAMIC_DRAW);
+      const a = new Uint32Array(Math.min(this.n, 160000)), buf = G.buffer(a, gl.DYNAMIC_DRAW);
       const at = { ...(l.attrs || {}), aId: [{ buf, type: gl.UNSIGNED_INT, bpe: 4 }, 1, 0, 1] };
       at.aId.buf = buf; at.aId.type = gl.UNSIGNED_INT; at.aId.bpe = 4; at.aId.int = true;
       return { a, buf, n: 0, vao: G.vao(at, l.index) };
     });
   }
   select(view, eye, fwd, far, near = 1, force = -1) {
-    const L = this.list(view), R = this.lods.map(l => l.r * near), nl = R.length, p = this.p; for (const l of L) l.n = 0;
+    const L = this.list(view), R = this.lods.map(l => l.r * near), nl = R.length, p = this.p, thin = this.opt.thin, room = (l, n) => l.n + n <= l.a.length; for (const l of L) l.n = 0;
     for (const c of this.cells) {
       const dx = c.c[0] - eye[0], dy = c.c[1] - eye[1], dz = c.c[2] - eye[2], d = Math.hypot(dx, dy, dz); if (d - c.r > far) continue;
       if (fwd && d > c.r) { const cs = (dx * fwd[0] + dy * fwd[1] + dz * fwd[2]) / d, an = Math.acos(clamp(cs, -1, 1)) - Math.asin(c.r / d); if (an > W.cone) continue; }
-      if (force >= 0) { if (d + c.r <= far) { const l = L[force]; l.a.set(this.iota.subarray(c.a, c.b), l.n); l.n += c.b - c.a; continue; } }
-      else { let k = 0; while (k < nl && d - c.r > R[k]) k++; if (k >= nl) continue; if (!c.tall && d + c.r <= Math.min(R[k], far)) { const l = L[k]; l.a.set(this.iota.subarray(c.a, c.b), l.n); l.n += c.b - c.a; continue; } }
-      for (let i = c.a; i < c.b; i++) {
+      const end = thin && d > thin[1] ? c.a + Math.ceil((c.b - c.a) * Math.max(thin[0], 1 - (1 - thin[0]) * (d - thin[1]) / (thin[2] - thin[1]))) : c.b;      // whole leaves drop out one by one with distance, never all at once
+      if (force >= 0) { if (d + c.r <= far) { const l = L[force]; if (!room(l, end - c.a)) continue; l.a.set(this.iota.subarray(c.a, end), l.n); l.n += end - c.a; continue; } }
+      else { let k = 0; while (k < nl && d - c.r > R[k]) k++; if (k >= nl) continue; if (!c.tall && d + c.r <= Math.min(R[k], far)) { const l = L[k]; if (!room(l, end - c.a)) continue; l.a.set(this.iota.subarray(c.a, end), l.n); l.n += end - c.a; continue; } }
+      for (let i = c.a; i < end; i++) {
         const x = p[i * 3] - eye[0], y = p[i * 3 + 1] - eye[1], z = p[i * 3 + 2] - eye[2], e = Math.sqrt(x * x + y * y + z * z); if (e > far) continue;
         let k = 0; if (force >= 0) k = force; else { while (k < nl && e > R[k]) k++; if (k >= nl) continue; }
-        const l = L[k]; l.a[l.n++] = i;
+        const l = L[k]; if (l.n < l.a.length) l.a[l.n++] = i;
       }
     }
     for (const l of L) if (l.n) { gl.bindBuffer(gl.ARRAY_BUFFER, l.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.a, 0, l.n); }
@@ -107,6 +110,27 @@ class Scatter {
   }
 }
 const inst = (F, n, sun) => ({ p: F[n + '_p'].f, q: F[n + '_q'].f, s: F[n + '_s'].f, i: F[n + '_i'].raw, sun: sun ? F[n + '_sun'].f.map(v => v / 255) : null });
+
+// The dressed ground laid out again all through the wood she can roam: pieces of five by three metres, moved by whole metres because the relief repeats every metre.
+const inWood = (x, y, e) => Math.hypot(x - Wood.REGION.x, y - Wood.REGION.y) < Wood.REGION.r + e;
+function layout(pl) {
+  const g = rng(77), bad = (i, j) => { const x = pl[0] + i + .5, y = pl[2] + j + .5; return Math.hypot(x, y) < 1.3 || Math.hypot(x - NB[0], y - NB[1]) < 1.3 || (Math.abs(x - 1.65) < 2 && Math.abs(y - 1.1) < 1.6); }, out = [], piece = new Map();
+  for (let i = -22; i < 38; i++) for (let j = -20; j < 30; j++) {
+    if ((i >= 0 && i < 15 && j >= 0 && j < 9) || !inWood(pl[0] + i + .5, pl[2] + j + .5, 3.6)) continue; const k = Math.floor(i / 5) + ',' + Math.floor(j / 3); if (!piece.has(k)) piece.set(k, [g() * 11 | 0, g() * 7 | 0]);
+    let [a, b] = piece.get(k); a += (i % 5 + 5) % 5; b += (j % 3 + 3) % 3; for (let n = 0; n < 40 && bad(a, b); n++) { a = g() * 15 | 0; b = g() * 9 | 0; } out.push({ i, j, a, b });
+  }
+  return out;
+}
+function spread(F, name, plan, keep) {                         // table of things standing on the original ground and on every copy
+  const pl = F.play.f, P = F[name + '_p'].f, Q = F[name + '_q'].f, S = F[name + '_s'].f, I = F[name + '_i'].raw, tile = new Map(), g = rng(5), cells = new Map(), n = S.length;
+  for (let k = 0; k < n; k++) { const c = Math.floor(P[k * 3] - pl[0]) + ',' + Math.floor(P[k * 3 + 1] - pl[2]); (tile.get(c) || tile.set(c, []).get(c)).push(k); }
+  const add = (k, dx, dy) => { const x = P[k * 3] + dx, y = P[k * 3 + 1] + dy, c = Math.floor(x) * 1000 + Math.floor(y); (cells.get(c) || cells.set(c, []).get(c)).push([k, x, y, dx || dy ? P[k * 3 + 2] + groundZ(x, y) - groundZ(P[k * 3], P[k * 3 + 1]) : P[k * 3 + 2]]); };
+  if (keep) for (let k = 0; k < n; k++) add(k, 0, 0); const stems = Wood.F.trees.filter(t => t.i >= 0 && !t.old).map(t => [t.p[0], t.p[1], Wood.F.tubes[t.tubes[0].id].r0 * .9]);
+  for (const t of plan) for (const k of tile.get(t.a + ',' + t.b) || []) { const x = P[k * 3] + t.i - t.a, y = P[k * 3 + 1] + t.j - t.b; if (x < pl[1] && x > pl[0] && y > pl[2] && y < pl[3]) continue; if (stems.some(s => Math.abs(s[0] - x) < .5 && Math.hypot(s[0] - x, s[1] - y) < s[2])) continue; add(k, t.i - t.a, t.j - t.b); }
+  let m = 0; for (const c of cells.values()) m += c.length; const o = { p: new Float32Array(m * 3), q: new Float32Array(m * 4), s: new Float32Array(m), i: new Uint8Array(m) }; let w = 0;
+  for (const c of cells.values()) { for (let i = c.length - 1; i > 0; i--) { const j = g() * (i + 1) | 0; [c[i], c[j]] = [c[j], c[i]]; } for (const [k, x, y, z] of c) { o.p[w * 3] = x; o.p[w * 3 + 1] = y; o.p[w * 3 + 2] = z; for (let d = 0; d < 4; d++) o.q[w * 4 + d] = Q[k * 4 + d]; o.s[w] = S[k]; o.i[w++] = I[k]; } }
+  return o;
+}
 
 // ---------------------------------------------------------------- leaves on the ground: the film's 27 curled shapes at three levels
 function leafMesh(par, hull, rows, cols) {
@@ -126,18 +150,13 @@ export function buildFloor(F) {
   const lp = F.litter_params, hull = F.leaf_hull.f, pars = Array.from({ length: lp.shape[0] }, (_, i) => Array.from(lp.f.subarray(i * 9, i * 9 + 9)));
   const lod = (r, a, b) => ({ r, mesh: variants(pars.map(q => leafMesh(q, hull, a, b))), index: G.indexBuffer(gridIdx(a, b)) });
   W.leafLods = [lod(.55, 16, 6), lod(2.2, 7, 4), lod(60, 3, 2)];
-  W.scatters.litter = new Scatter('litter', inst(F, 'litter'), W.leafLods, { u: { uFall: 0 }, clears: true });
-  // leaves beyond the dressed ground: thinner and larger with distance
-  const g = rng(41), pl = F.play.f, p = [], q = [], s = [], id = [], pick = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26];
-  for (let cx = -14; cx < 24; cx++) for (let cy = -15; cy < 16; cy++) {
-    const ex = Math.max(pl[0] - cx - .5, cx + .5 - pl[1], pl[2] - cy - .5, cy + .5 - pl[3]); if (ex < -.8 || ex > 11) continue;
-    const n = Math.round(ex < 2 ? 300 : ex < 5 ? 130 : 60);
-    for (let k = 0; k < n; k++) {
-      const x = cx + g(), y = cy + g(); if (x > pl[0] + .05 && x < pl[1] - .05 && y > pl[2] + .05 && y < pl[3] - .05) continue;
-      if (Math.hypot(x, y) < .34 || Math.hypot(x - NB[0], y - NB[1]) < .36) continue;
-      const a = g() * P2 / 2, tx = (g() - .5) * .4, ty = (g() - .5) * .4;
-      p.push(x, y, groundZ(x, y) + .004 + g() * .02); q.push(tx, ty, Math.sin(a), Math.cos(a)); s.push((.075 + .05 * g()) * (ex < 2 ? 1 : ex < 5 ? 1.35 : 1.8)); id.push(pick[g() * pick.length | 0]);
-    }
+  W.scatters.litter = new Scatter('litter', spread(F, 'litter', [], true), W.leafLods, { u: { uFall: 0 }, clears: true, thin: [.3, 5, 13] });
+  const pl = F.play.f, plan = layout(pl); W.scatters.woodlitter = new Scatter('woodlitter', spread(F, 'litter', plan, false), W.leafLods, { u: { uFall: 0 }, clears: true, thin: [.3, 5, 13] });
+  // leaves beyond the wood she can roam: thinner and larger with distance
+  const g = rng(41), p = [], q = [], s = [], id = [], pick = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26];
+  for (let cx = -24; cx < 34; cx++) for (let cy = -28; cy < 30; cy++) {
+    const ex = Math.hypot(cx + .5 - Wood.REGION.x, cy + .5 - Wood.REGION.y) - Wood.REGION.r - 3; if (ex < -1 || ex > 8) continue; const n = Math.round(ex < 3 ? 90 : 45);
+    for (let k = 0; k < n; k++) { const x = cx + g(), y = cy + g(), a = g() * P2 / 2, tx = (g() - .5) * .4, ty = (g() - .5) * .4; if (inWood(x, y, 2.6)) continue; p.push(x, y, groundZ(x, y) + .004 + g() * .02); q.push(tx, ty, Math.sin(a), Math.cos(a)); s.push((.075 + .05 * g()) * (ex < 3 ? 1.45 : 1.8)); id.push(pick[g() * pick.length | 0]); }
   }
   W.scatters.farlitter = new Scatter('farlitter', { p: new Float32Array(p), q: new Float32Array(q), s, i: id }, [{ ...W.leafLods[2], r: 26 }], { u: { uFall: 0 } });
 
@@ -155,12 +174,12 @@ export function buildFloor(F) {
   };
   const mossU = { uA: [.020, .040, .006], uB: [.172, .232, .040], uM: [.34, 1.4, .6, .35], uKind: 0, uSway: 0, uLay: .6 };
   W.moss = [{ r: .32, ...quad('moss0', true, .5) }, { r: 1.25, ...quad('moss1', true, .7) }, { r: 5.5, ...quad('moss2', true, .9) }];
-  W.scatters.gmoss = new Scatter('gmoss', inst(F, 'gmoss'), W.moss, { u: mossU }); W.mossU = mossU;
+  W.scatters.gmoss = new Scatter('gmoss', spread(F, 'gmoss', plan, true), W.moss, { u: mossU, thin: [.4, 1.8, 5.5] }); W.mossU = mossU;
   const fernU = { uA: [.050, .115, .014], uB: [.075, .150, .018], uM: [.42, 1.45, .6, .15], uKind: 1, uSway: .10, uLay: 1.6 };
   W.scatters.ferns = new Scatter('ferns', inst(F, 'ferns'), [{ r: 1.7, ...quad('fern0', false, .3) }, { r: 6, ...quad('fern1', false, .3) }, { r: 36, ...quad('fern2', false, .3) }], { u: fernU });
-  W.scatters.sorrel = new Scatter('sorrel', inst(F, 'sorrel'), [{ r: 1.3, ...quad('sorrel0', true, .3) }, { r: 9, ...quad('sorrel1', true, .3) }], { u: { uA: [.050, .125, .016], uB: [.115, .225, .030], uM: [.46, 1.55, .42, .35], uKind: 2, uSway: .8, uLay: 1. } });
-  W.scatters.grass = new Scatter('grass', inst(F, 'grass'), [{ r: 9, ...quad('grass') }], { u: { uA: [.045, .085, .014], uB: [.150, .185, .040], uM: [.36, 1.5, .42, .35], uKind: 4, uSway: 1.2, uLay: 1.2 } });
-  W.scatters.sticks = new Scatter('sticks', inst(F, 'sticks'), [{ r: 5, ...quad('stick') }], { u: { uA: [.1, .1, .1], uB: [.1, .1, .1], uM: [0, 0, .85, .3], uKind: 3, uSway: 0, uLay: 0 } });
+  W.scatters.sorrel = new Scatter('sorrel', spread(F, 'sorrel', plan, true), [{ r: 1.3, ...quad('sorrel0', true, .3) }, { r: 9, ...quad('sorrel1', true, .3) }], { u: { uA: [.050, .125, .016], uB: [.115, .225, .030], uM: [.46, 1.55, .42, .35], uKind: 2, uSway: .8, uLay: 1. } });
+  W.scatters.grass = new Scatter('grass', spread(F, 'grass', plan, true), [{ r: 9, ...quad('grass') }], { u: { uA: [.045, .085, .014], uB: [.150, .185, .040], uM: [.36, 1.5, .42, .35], uKind: 4, uSway: 1.2, uLay: 1.2 } });
+  W.scatters.sticks = new Scatter('sticks', spread(F, 'sticks', plan, true), [{ r: 5, ...quad('stick') }], { u: { uA: [.1, .1, .1], uB: [.1, .1, .1], uM: [0, 0, .85, .3], uKind: 3, uSway: 0, uLay: 0 } });
 
   // mushrooms
   const sh = F.shrooms.f, kinds = [['my0', 0, 0], ['my1', 0, 1], ['my2', 0, 2], ['my3', 0, 3], ['bo', 1, 0], ['am', 2, 0]]; W.shrooms = [];
@@ -195,10 +214,13 @@ export function buildFloor(F) {
     }
     tiles.push(t);
   }
+  // the same tiles again, moved by whole metres, all through the wood she can roam: the relief repeats every metre
+  const more = plan.map(t => { const q = tiles[t.a * 9 + t.b], c = [pl[0] + t.i + .5, pl[2] + t.j + .5, 0]; c[2] = groundZ(c[0], c[1]); return { c, r: q.r, off: [t.i - t.a, t.j - t.b] }; });
+  tiles.splice(0, tiles.length, ...tiles.filter(t => t.c[0] < pl[1]), ...more);
   W.ground = { vao: G.vao({ aPos: [gv, 3], aNrm: [pack8(gn), 4, true], aDat: [gd, 4, true] }, G.indexBuffer(new Uint32Array(idx))), tiles };
   const fv = [], fi = [], R = 90, A = 160;
   for (let i = 0; i <= R; i++) for (let j = 0; j < A; j++) {
-    const r = .3 + 62 * (i / R) ** 1.7, a = j / A * P2, x = 5.1 + r * Math.cos(a), y = .2 + r * Math.sin(a), e = Math.min(x - pl[0], pl[1] - x, y - pl[2], pl[3] - y); fv.push(x, y, groundZ(x, y) - .012 - .10 * ss(.1, .5, e));
+    const r = .3 + 62 * (i / R) ** 1.7, a = j / A * P2, x = 5.1 + r * Math.cos(a), y = .2 + r * Math.sin(a), e = Wood.REGION.r + 3 - Math.hypot(x - Wood.REGION.x, y - Wood.REGION.y); fv.push(x, y, groundZ(x, y) - .012 - .10 * ss(.1, .5, e));
     if (i < R) { const k = i * A + j, k1 = i * A + (j + 1) % A; fi.push(k, k + A, k1 + A, k, k1 + A, k1); }
   }
   const fva = new Float32Array(fv), fia = new Uint32Array(fi);
@@ -224,7 +246,7 @@ export function buildOaks(O) {
   W.skins = [];
   const grid = (rec, sc) => (i, n, j, m) => { const [a, b] = rec.shape; return rec.raw[Math.min(a - 1, Math.max(0, i * a / n | 0)) * b + (j * b / m | 0)]; };
   for (const k of ['trunk', 'nb']) {
-    const R = O[k + '_r'], [nz, nt] = R.shape, r = R.f, z0 = k === 'trunk' ? -.12 : -.15, pos = [], mo = O[k + '_moss'].raw, su = O[k + '_sun'], sk = O[k + '_sky'], [sz, st] = su.shape, c = O.nb_c.f;
+    const R = O[k + '_r'], [full, nt] = R.shape, r = R.f, z0 = k === 'trunk' ? -.12 : -.15, nz = Math.min(full, Math.round((Wood.JOIN - z0) / .006) + 1), pos = [], mo = O[k + '_moss'].raw, su = O[k + '_sun'], sk = O[k + '_sky'], [sz, st] = su.shape, c = O.nb_c.f;
     for (let i = 0; i < nz; i++) { const z = z0 + i * .006, a = k === 'trunk' ? trunkAxis(z) : [c[i * 2], c[i * 2 + 1]], q = []; for (let j = 0; j < nt; j++) { const t = j / nt * P2, w = r[i * nt + j]; q.push([a[0] + w * Math.cos(t), a[1] + w * Math.sin(t), z]); } pos.push(q); }
     const bil = (rec, i, j) => { const u = clamp((z0 + i * .006) / .0125 - .5, 0, sz - 1.01), v = j / nt * st - .5 + st, a = u | 0, b = v | 0, x = u - a, y = v - b, f = (p, q) => rec.raw[p * st + q % st]; return (f(a, b) * (1 - y) + f(a, b + 1) * y) * (1 - x) + (f(a + 1, b) * (1 - y) + f(a + 1, b + 1) * y) * x; };
     const s = skin(k, pos, nz, nt, (i, j) => [j / nt * 2 + (k === 'nb' ? .37 : 0), (z0 + i * .006) / 1.75 + (k === 'nb' ? .21 : 0)], (i, j) => [mo[i * nt + j], bil(su, i, j), bil(sk, i, j), 0], [1, 2, 4]);
@@ -246,12 +268,12 @@ export function buildTrees(T, leafsun) {
   KINDS.forEach((k, ki) => {
     const p = T[k + '_p'].f, ax = T[k + '_ax'].raw, nr = T[k + '_nr'].raw, sz = T[k + '_sz'].f, tc = T[k + '_tc'].raw, n = sz.length;
     for (let i = 0; i < n; i++) leaf.push(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], sz[i], ax[i * 2] / 127.5 - 1, ax[i * 2 + 1] / 127.5 - 1, nr[i * 2] + nr[i * 2 + 1] / 256, tc[i]);
-    const wood = q => { if (!T[`${k}_${q}_v`]) return null; const v = T[`${k}_${q}_v`].f, f = T[`${k}_${q}_f`].raw; return [v, pack8(normals(v, f)), T[`${k}_${q}_uv`].f, G.indexBuffer(f)]; };
+    const wood = q => { if (!T[`${k}_${q}_v`]) return null; const v = T[`${k}_${q}_v`].f, f = T[`${k}_${q}_f`].raw, girth = q === 'hi' && Wood.F.skel[k] ? new Float32Array(v.length / 3) : null; if (girth) for (const u of Wood.F.skel[k]) u.r.forEach((r, i) => girth.fill(Math.min(1, r * 8), u.a + i * u.m, u.a + (i + 1) * u.m)); return [v, pack8(normals(v, f), girth), T[`${k}_${q}_uv`].f, G.indexBuffer(f)]; };
     W.kinds.push({ k, base, n, trees: [], hi: wood('hi'), lo: wood('lo'), top: k[0] === 'o' ? 9 : 0 }); base += n;
   });
   for (let i = 0; i < kinds.length; i++) {
     const K = W.kinds[kinds[i]], m = Mx.subarray(i * 12, i * 12 + 12), pos = [m[3], m[7], m[11]], wood = fl[i * 3 + 1], hero = K.k === 'oakB' && Math.hypot(pos[0] - NB[0], pos[1] - NB[1]) < .1 && !fl[i * 3], sc = Math.hypot(m[0], m[4], m[8]);
-    const wind = wood ? .020 : K.k[0] === 'o' ? .0035 : .012;
+    const wind = Wood.F.climb.has(i) ? .0002 : wood ? .020 : K.k[0] === 'o' ? .0035 : .012;
     tr.push(...m, sun, i, (i * 7.13) % 97 + .5, hero ? -wind : wind); sun += K.n;
     const r = K.k[0] === 'o' ? 8.5 * sc : K.k[0] === 'u' ? 3.4 * sc : K.k[0] === 'b' ? 1.2 * sc : .35 * sc, dir = K.k[0] === 'o' ? 9.5 * sc : K.k[0] === 'u' ? 2.8 * sc : K.k[0] === 'b' ? 1.0 * sc : .2;
     K.trees.push({ i, pos, c: [pos[0] + m[2] / sc * dir, pos[1] + m[6] / sc * dir, pos[2] + m[10] / sc * dir], r, crown: fl[i * 3], m }); if (fl[i * 3 + 2]) (W.landTrees ??= []).push(K.trees[K.trees.length - 1]);
@@ -263,8 +285,41 @@ export function buildTrees(T, leafsun) {
   // lists of trees by kind and level
   const mk = (K, lv, wood) => { const a = new Uint32Array(K.trees.length), buf = G.buffer(a, gl.DYNAMIC_DRAW), id = [{}, 1, 0, 1]; id.buf = buf; id.type = gl.UNSIGNED_INT; id.bpe = 4; id.int = true; return { a, buf, n: 0, vao: G.vao(wood ? { aPos: [wood[0], 3], aNrm: [wood[1], 4, true], aUv: [wood[2], 2], aId: id } : { aId: id }, wood && wood[3]) }; };
   for (const K of W.kinds) { K.L = [0, 1, 2].map(l => mk(K, l, null)); K.WL = [mk(K, 0, K.hi), K.lo ? mk(K, 1, K.lo) : null]; }
-  const cv = T.crown_v.f, cf = T.crown_f.raw, C = W.kinds[1].trees.find(t => t.crown), id = [new Uint32Array([C.i]), 1, 0, 1]; id.int = true; G.attrs({ aId: id }); id.int = true;
-  W.crownWood = { vao: G.vao({ aPos: [cv, 3], aNrm: [pack8(normals(cv, cf)), 4, true], aUv: [T.crown_uv.f, 2], aId: id }, G.indexBuffer(cf)), n: cf.length };
+  const cv = T.crown_v.f, cf = T.crown_f.raw, C = W.kinds[1].trees.find(t => t.crown), cm = C.m, cg = new Float32Array(cv.length / 3), cs = Math.hypot(cm[0], cm[4], cm[8]);
+  for (let i = 0; i < cg.length; i++) { const x = cv[i * 3], y = cv[i * 3 + 1], z = cv[i * 3 + 2], q = Wood.scan([cm[0] * x + cm[1] * y + cm[2] * z + cm[3], cm[4] * x + cm[5] * y + cm[6] * z + cm[7], cm[8] * x + cm[9] * y + cm[10] * z + cm[11]]); for (let j = 0; j < q.n; j++) if (Math.abs(q.d[j]) < .006 || (Wood.F.tubes[q.t[j]].hero && q.d[j] < .02)) cg[i] = Math.max(cg[i], Math.min(1, Wood.F.c[(q.x[j] | 0) * 4 + 3] / cs * 8)); }
+  const id = [new Uint32Array([C.i]), 1, 0, 1]; id.int = true; G.attrs({ aId: id }); id.int = true;
+  W.crownWood = { vao: G.vao({ aPos: [cv, 3], aNrm: [pack8(normals(cv, cf), cg), 4, true], aUv: [T.crown_uv.f, 2], aId: id }, G.indexBuffer(cf)), n: cf.length };
+}
+
+// ---------------------------------------------------------------- bark close by, for every stem and branch she can climb
+const RUN = 24, GRIDS = [[24, 10], [48, 20], [96, 36], [96, 84], [160, 176]];                 // nodes in one piece; rows and columns
+export function buildTubes() {
+  const F = Wood.F, n = new Float32Array(F.n * 8), rows = 1292, cols = 336, rl = new Float32Array(rows * cols * 2), rec = [], T = W.tubes = { list: [], sets: [] };
+  for (let i = 0; i < F.n; i++) { n.set(F.c.subarray(i * 4, i * 4 + 4), i * 8); n.set(F.f.subarray(i * 4, i * 4 + 4), i * 8 + 4); } W.tNode = table(n);
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { rl[(i * cols + j) * 2] = relief.nb.o[Math.min(i, relief.nb.nz - 1) * cols + j]; rl[(i * cols + j) * 2 + 1] = relief.trunk.o[Math.min(i, relief.trunk.nz - 1) * cols + j]; } W.tRel = G.texture('rg16f', cols, rows, rl, { wrap: 's' });
+  for (const tr of F.trees) {
+    if (tr.i < 0) continue; const o = { c: tr.c, r: tr.rad, tubes: [] }, seed = Math.abs(Math.sin(((tr.i * 7.13) % 97 + .5) * 3.1) * 43758.5453) % 1, top = W.kinds.find(k => k.k === tr.k).top;
+    for (const t of tr.tubes) {
+      const q = { c: t.c, r: t.rad, p: [] }, z0 = F.c[t.a * 4 + 2]; for (let a = t.a; a < t.b; a += RUN) {
+        const b = Math.min(a + RUN, t.b), A = F.c.subarray(a * 4, a * 4 + 4), B = F.c.subarray(b * 4, b * 4 + 4), M1 = F.c.subarray((a + b >> 1) * 4), id = rec.length / 16, r = Math.max(A[3], B[3], M1[3]); let rad = 0; for (let i = a; i <= b; i++) rad = Math.max(rad, Math.hypot(F.c[i * 4] - M1[0], F.c[i * 4 + 1] - M1[1], F.c[i * 4 + 2] - M1[2]) + F.c[i * 4 + 3]);
+        const uv = t.hero === 'trunk' ? [2, 0, 1 / 1.75, z0 / 1.75] : t.hero === 'nb' ? [2, .37, 1 / 1.75, z0 / 1.75 + .21] : [t.stem ? 2 : 1, t.u0, 1 / 1.6, t.v0]; rec.push(a, b, t.a, t.b, t.u0, t.v0, t.amp, t.hero === 'trunk' ? 1 : 0, ...uv, tr.i, .78 + .36 * seed, t.stem ? 1 : 0, clamp((M1[2] - tr.p[2]) / tr.sc / top, 0, .999));
+        q.p.push({ id, c: [M1[0], M1[1], M1[2]], rad: rad + .02, r });
+      }
+      o.tubes.push(q);
+    }
+    T.list.push(o);
+  }
+  W.tChunk = table(new Float32Array(rec)); const N = rec.length / 16;
+  T.sets = GRIDS.map(([r, c]) => { const a = new Uint32Array(Math.min(N, 3000)), buf = G.buffer(a, gl.DYNAMIC_DRAW), id = [{}, 1, 0, 1]; id.buf = buf; id.type = gl.UNSIGNED_INT; id.bpe = 4; id.int = true; const ix = []; for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) { const k = i * (c + 1) + j; ix.push(k, k + 1, k + c + 2, k, k + c + 2, k + c + 1); } return { r, c, a, buf, n: 0, vao: G.vao({ aId: id }, G.indexBuffer(new Uint16Array(ix))) }; });
+}
+function selectTubes(eye, fwd) {
+  const T = W.tubes, off = (c, r) => { const dx = c[0] - eye[0], dy = c[1] - eye[1], dz = c[2] - eye[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz); if (l > r && Math.acos(clamp((dx * fwd[0] + dy * fwd[1] + dz * fwd[2]) / l, -1, 1)) - Math.asin(r / l) > W.cone) return 1e9; return l - r; }; for (const s of T.sets) s.n = 0;
+  for (const t of T.list) { if (off(t.c, t.r) > 8) continue; for (const q of t.tubes) { if (off(q.c, q.r) > 8) continue; for (const p of q.p) { const d = off(p.c, p.rad); if (d > (p.r > .06 ? 8 : 4.6)) continue; const e = Math.max(.0045, .011 * Math.max(d, 0)) / W.Q, need = 6.283 * p.r / e; let k = 0; while (k < 4 && (T.sets[k].c < need || .96 / T.sets[k].r > e * 3)) k++; const s = T.sets[k]; if (s.n < s.a.length) s.a[s.n++] = p.id; } } }
+  for (const s of T.sets) if (s.n) { gl.bindBuffer(gl.ARRAY_BUFFER, s.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.a, 0, s.n); }
+}
+function drawTubes() {
+  P.tube.use({ uPass: 0, uK: [.8, 0, 0] }); G.bind('t0', W.tNode); G.bind('t1', W.tChunk); G.bind('t3', W.stemTab); G.bind('tRel', W.tRel);
+  for (const s of W.tubes.sets) if (s.n) { gl.uniform2i(P.tube.u.uGrid[0], s.r, s.c); gl.bindVertexArray(s.vao.id); gl.drawElementsInstanced(gl.TRIANGLES, s.vao.index.n, s.vao.index.type, 0, s.n); W.tris += s.vao.index.n / 3 * s.n; W.calls++; }
 }
 // level: [largest distance to the crown's edge, rows, columns, share of the leaves, growth]
 const LOD = { o: [[4.5, 2, 1, 1, 1], [15, 1, 1, .5, 1.22], [99, 1, 1, .19, 1.75]], u: [[4, 2, 1, 1, 1], [12, 1, 1, 1, 1], [99, 1, 1, .4, 1.5]], b: [[1.6, 5, 2, 1, 1], [5, 2, 1, 1, 1], [99, 1, 1, .7, 1.15]], s: [[2.5, 6, 2, 1, 1], [6, 2, 1, 1, 1], [99, 1, 1, 1, 1]] };
@@ -285,15 +340,15 @@ export function select(eye, fwd) {
     }
     for (const l of [...K.L, ...K.WL]) if (l && l.n) { gl.bindBuffer(gl.ARRAY_BUFFER, l.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.a, 0, l.n); }
   }
-  const S = W.scatters, up = eye[2] - groundZ(eye[0], eye[1]);
-  S.litter.select('eye', eye, fwd, 60, q); S.farlitter.select('eye', eye, fwd, 26);
+  selectTubes(eye, fwd); const S = W.scatters, up = eye[2] - groundZ(eye[0], eye[1]);
+  S.litter.select('eye', eye, fwd, 60, q); S.woodlitter.select('eye', eye, fwd, 24, q); S.farlitter.select('eye', eye, fwd, 26);
   S.gmoss.select('eye', eye, fwd, Math.max(5.5, up > 1.5 ? 9 : 0), q); S.ferns.select('eye', eye, fwd, 34, q); S.sorrel.select('eye', eye, fwd, 9, q); S.grass.select('eye', eye, fwd, 9); S.sticks.select('eye', eye, fwd, 5 * q);
   for (const k of ['moss_limb', 'moss_land', 'moss_trunk']) S[k].select('eye', eye, fwd, 5.5, q);
   for (const s of W.shrooms) s.select('eye', eye, fwd, 11);
 }
 export function selectShadow(view, c, r) {
   const S = W.scatters, n = view === 's0';
-  S.litter.select(view, c, null, r, 1, n ? 1 : 2); S.ferns.select(view, c, null, n ? r : r + .3, 1, n ? 0 : 1); S.sorrel.select(view, c, null, r, 1, n ? 0 : 1); S.grass.select(view, c, null, r, 1, 0); if (n) S.sticks.select(view, c, null, r, 1, 0);
+  S.litter.select(view, c, null, r, 1, n ? 1 : 2); S.woodlitter.select(view, c, null, r, 1, n ? 1 : 2); S.ferns.select(view, c, null, n ? r : r + .3, 1, n ? 0 : 1); S.sorrel.select(view, c, null, r, 1, n ? 0 : 1); S.grass.select(view, c, null, r, 1, 0); if (n) S.sticks.select(view, c, null, r, 1, 0);
   if (n) for (const k of ['moss_limb', 'moss_land', 'moss_trunk']) S[k].select(view, c, null, .5, 1, 1);
   for (const s of W.shrooms) s.select(view, c, null, r, 1, 0);
 }
@@ -316,7 +371,7 @@ export function drawLog(prog) {                                // the fallen bra
 }
 export function drawShadow(view, pass, c, r) {
   const S = W.scatters, u = { uPass: pass }; gl.disable(gl.CULL_FACE);
-  P.litterS.use(u); S.litter.draw(view, P.litterS);
+  P.litterS.use(u); S.litter.draw(view, P.litterS); S.woodlitter.draw(view, P.litterS);
   P.herbS.use(u); for (const k of ['ferns', 'sorrel', 'grass', 'sticks', 'moss_limb', 'moss_land', 'moss_trunk']) S[k].draw(view, P.herbS);
   P.propS.use(u); for (const s of W.shrooms) s.draw(view, P.propS);
   P.barkS.use(u).set({ uM: I4 }); drawLog(P.barkS);
@@ -324,6 +379,7 @@ export function drawShadow(view, pass, c, r) {
 export function drawWorld(eye, fwd, inside) {
   const a2c = v => v ? gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE) : gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE), S = W.scatters, Z = { uPass: 0 };
   P.bark.use(Z).set({ uM: I4 }); skinsDraw(P.bark, 0, eye, fwd, 60); if (eye[2] < 3 || !inside) drawLog(P.bark);
+  if (!inside) drawTubes();
   P.herb.use(Z); for (const k of ['moss_limb', 'moss_land', 'moss_trunk', 'gmoss', 'ferns', 'sorrel', 'grass', 'sticks']) S[k].draw('eye', P.herb);
   P.shroom.use(Z); for (const s of W.shrooms) s.draw('eye', P.shroom);
   G.bind('t0', W.treeTab); G.bind('t1', W.leafTab); G.bind('t2', W.leafSun); G.bind('t3', W.stemTab);
@@ -331,11 +387,11 @@ export function drawWorld(eye, fwd, inside) {
   P.wood.set({ uTop: 9, uFine: 0 }); gl.bindVertexArray(W.crownWood.vao.id); gl.drawElementsInstanced(gl.TRIANGLES, W.crownWood.n, W.crownWood.vao.index.type, 0, 1);
   a2c(true);
   P.crown.use(Z); for (const K of W.kinds) { const lod = LOD[K.k[0]]; K.L.forEach((l, k) => { if (!l.n) return; const [, r, c, sh, gr] = lod[k], n = Math.round(K.n * sh) * r * c * 6; P.crown.set({ uBase: K.base, uGrid1: 0, uGrow: gr }); gl.uniform2i(P.crown.u.uGrid[0], r, c); gl.bindVertexArray(l.vao.id); gl.drawArraysInstanced(gl.TRIANGLES, 0, n, l.n); W.tris += n / 3 * l.n; W.calls++; }); }
-  if (!inside) { P.litter.use(Z); S.litter.draw('eye', P.litter); S.farlitter.draw('eye', P.litter); if (W.fall) W.fall.draw(P.litter); }
+  if (!inside) { P.litter.use(Z); S.litter.draw('eye', P.litter); S.woodlitter.draw('eye', P.litter); S.farlitter.draw('eye', P.litter); if (W.fall) W.fall.draw(P.litter); }
   a2c(false);
-  P.ground.use(Z).set({ uFar: 0 }); gl.bindVertexArray(W.ground.vao.id);
-  for (const t of W.ground.tiles) { const d = V.sub(t.c, eye), l = V.len(d); if (l > .8 && Math.acos(clamp(V.dot(d, fwd) / l, -1, 1)) - Math.asin(Math.min(.8 / l, 1)) > W.cone) continue; const q = t.r[l < 2.2 ? 0 : 1]; gl.drawElements(gl.TRIANGLES, q[1], gl.UNSIGNED_INT, q[0] * 4); W.tris += q[1] / 3; W.calls++; }
-  P.ground.set({ uFar: 1 }); gl.bindVertexArray(W.far.id); gl.drawElements(gl.TRIANGLES, W.far.index.n, gl.UNSIGNED_INT, 0);
+  P.ground.use(Z).set({ uFar: 0 }); const NO = [0, 0]; gl.bindVertexArray(W.ground.vao.id);
+  for (const t of W.ground.tiles) { const d = V.sub(t.c, eye), l = V.len(d); if (l > .8 && Math.acos(clamp(V.dot(d, fwd) / l, -1, 1)) - Math.asin(Math.min(.8 / l, 1)) > W.cone) continue; const q = t.r[l < 2.2 ? 0 : 1]; P.ground.set({ uTile: t.off || NO }); gl.drawElements(gl.TRIANGLES, q[1], gl.UNSIGNED_INT, q[0] * 4); W.tris += q[1] / 3; W.calls++; }
+  P.ground.set({ uFar: 1, uTile: NO }); gl.bindVertexArray(W.far.id); gl.drawElements(gl.TRIANGLES, W.far.index.n, gl.UNSIGNED_INT, 0);
 }
 
 // ---------------------------------------------------------------- leaves in the air

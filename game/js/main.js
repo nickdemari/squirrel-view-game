@@ -4,6 +4,7 @@ import * as A from './assets.js';
 import * as World from './world.js';
 import { W } from './world.js';
 import * as Surf from './surfaces.js';
+import * as Wood from './wood.js';
 import * as Paw from './paw.js';
 import * as Ren from './render.js';
 import { R } from './render.js';
@@ -41,12 +42,12 @@ async function start() {
   const sg = px(pics.sun_ground); Surf.setSun({ d: sg.data, w: sg.width, h: sg.height });
   const la = px(pics.agx), lut = new Uint8Array(65 ** 3 * 4); lut.set(la.data);           // rows: b * 65 + g, columns: r
   const lt = G.texture3D('rgba8', 65, 65, 65, lut);
-  Surf.build(dat.oak, dat.floor); World.buildLights(dat.light); World.buildFloor(dat.floor); await 0; World.buildOaks(dat.oak); await 0; World.buildTrees(dat.trees, dat.leafsun); World.buildDen(dat.den); World.buildHawk(dat.hawk); Paw.build(dat.paw); W.fall = new World.Falling();
+  Surf.build(dat.oak, dat.floor, dat.trees, dat.light); World.buildLights(dat.light); World.buildFloor(dat.floor); await 0; World.buildOaks(dat.oak); await 0; World.buildTrees(dat.trees, dat.leafsun); World.buildTubes(); World.buildDen(dat.den); World.buildHawk(dat.hawk); Paw.build(dat.paw); W.fall = new World.Falling();
   const m = dat.floor.log_M.f; W.logM = new Float32Array([m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, m[3], m[7], m[11], 1]);
   Ren.setup(lt); for (const k in World.P) World.P[k].finish();
-  const she = new Squirrel(dat.paw), game = new Game(she, dat, $); window.SV = { she, game, R, W, Surf, Ren, G, V, M, run: true };
+  const she = new Squirrel(dat.paw), game = new Game(she, dat, $); window.SV = { she, game, R, W, Surf, Wood, Ren, G, V, M, run: true };
   canvas.width = Math.min(canvas.clientWidth, 1280); canvas.height = Math.min(canvas.clientHeight, 720); Ren.resize(canvas.width, canvas.height); canvas.style.opacity = 0; const px1 = new Uint8Array(4); let wn = 0;
-  for (const _ of game.warm()) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); bar.style.width = 92 + 8 * ++wn / 6 + '%'; await new Promise(r => setTimeout(r, 0)); }
+  for (const _ of game.warm()) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); bar.style.width = 92 + 8 * ++wn / 7 + '%'; await new Promise(r => setTimeout(r, 0)); }
   bar.style.width = '100%'; let shown2 = 0; const show = () => ++shown2 < 4 ? requestAnimationFrame(show) : canvas.style.opacity = ''; requestAnimationFrame(show); $('play').disabled = false; menu(game); loop(game);
 }
 
@@ -60,7 +61,7 @@ function menu(game) {
   inp.onPause = () => { if (game.paused || ended || game.mode === 'title') return; game.paused = true; game.pausedAt = performance.now(); Sound.hush(true); set('Paused', 'The wood holds its breath.', `${game.stored} of 8 acorns home, ${clock(Math.round(game.time))}`, 'Carry on', true); };
   inp.onHide = h => { if (!game.paused) Sound.hush(h); }; addEventListener('keydown', e => { if (e.code === 'KeyP' && game.paused && !e.repeat && e.timeStamp > game.pausedAt) resume(); });
   game.onEnd = e => {
-    ended = true; const lp = e.leap === 1 ? '1 leap across the gap' : `${e.leap} leaps across the gap`, dg = e.dodge === 1 ? '1 hawk dodged' : `${e.dodge} hawks dodged`;
+    ended = true; const lp = e.leap === 1 ? '1 leap from tree to tree' : `${e.leap} leaps from tree to tree`, dg = e.dodge === 1 ? '1 hawk dodged' : `${e.dodge} hawks dodged`;
     if (e.won) set(e.first && e.best ? 'Best winter yet' : 'The hoard is full', 'Eight acorns, a dry hollow, and nothing left to do but sleep.', `${clock(e.time)}, ${lp}, ${dg}.${e.first ? '' : ` Best time ${clock(e.best)}`}`, 'Another afternoon'); else set('The hawk wins', 'It was patient, and you were in the open.', `${e.stored} of ${e.goal} acorns home, ${clock(e.time)}, ${lp}`, 'Try again');
   };
   const o = game.best, look = $('oLook'), vol = $('oVol'), calm = $('oCalm'); look.value = o.look ?? 1; vol.value = o.vol ?? .9; calm.checked = o.calm ?? matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -97,7 +97,7 @@ export class Program {
 // ---------------------------------------------------------------- textures and targets
 const FMT = () => ({
   r8: [gl.R8, gl.RED, gl.UNSIGNED_BYTE], rg8: [gl.RG8, gl.RG, gl.UNSIGNED_BYTE], rgba8: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], srgba8: [gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE],
-  rgba16f: [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT], r16f: [gl.R16F, gl.RED, gl.HALF_FLOAT], rg11: [gl.R11F_G11F_B10F, gl.RGB, gl.FLOAT], rgba32f: [gl.RGBA32F, gl.RGBA, gl.FLOAT], r32f: [gl.R32F, gl.RED, gl.FLOAT],
+  rgba16f: [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT], r16f: [gl.R16F, gl.RED, gl.HALF_FLOAT], rg16f: [gl.RG16F, gl.RG, gl.FLOAT], rg11: [gl.R11F_G11F_B10F, gl.RGB, gl.FLOAT], rgba32f: [gl.RGBA32F, gl.RGBA, gl.FLOAT], r32f: [gl.R32F, gl.RED, gl.FLOAT],
   d32: [gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT], d24: [gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT],
 });
 export function texture(fmt, w, h, data = null, { wrap = false, linear = true, mip = false, aniso = 1, shadow = false } = {}) {

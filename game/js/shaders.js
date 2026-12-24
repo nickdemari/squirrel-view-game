@@ -243,7 +243,7 @@ void main() {
   vec2 f = g / vec2(uGrid); float x = mix(-.10, 1.035, f.x), y = (f.y * 2. - 1.) * .287, sz = a.w * uGrow, r = hash(float(lf) * .731), cu = mix(.1, .55, r);
   float fl = sin(eye.w * (3. + 3. * r) + r * 40. + T.x) * (.05 + .07 * r); nr = normalize(nr + by * fl); by = cross(nr, ax);
   vec3 lp = a.xyz + sz * (ax * x + by * y + nr * (cu * .5 * x * x + .22 * abs(y) + .4 * y * y));
-  vP = treePos(R, T, lp, abs(k.w), k.z); mat3 Q = mat3(normalize(R[0]), normalize(R[1]), normalize(R[2]));
+  vP = treePos(R, T, lp, abs(k.w), k.z); if (abs(k.w) < .001) vP += .010 * vec3(sin(eye.w * 1.4 + r * 9. + lp.x * 2.), cos(eye.w * 1.1 + r * 7. + lp.y * 2.), .6 * sin(eye.w * 1.7 + r * 11.)) * (.4 + r); mat3 Q = mat3(normalize(R[0]), normalize(R[1]), normalize(R[2]));
   vN = Q * normalize(nr - ax * cu * x - by * (sign(y) * .22 + .8 * y)); vT = Q * ax; float cell = mod(b.w, 8.);
   vUv = (vec2(mod(cell, 4.), floor(cell / 4.)) + vec2((x + .14) / 1.18, y / .72 + .5)) / vec2(4., 2.);
   int s = int(k.x) + lf; float sb = texelFetch(t2, ivec2(s % 4096, s / 4096), 0).r * 255.; float sky = floor(sb / 16.) / 15.;
@@ -256,8 +256,8 @@ uniform sampler2DShadow tS0, tS1; uniform sampler2D tSun, tShaft; uniform sample
 ` + LIGHT.replace(/uniform sampler2D(Shadow)? [^;]+;/g, '').replace(/vec3 lit\([\s\S]*?\n}\n/, '') + OUT + `
 in vec3 vP, vN, vT; in vec2 vUv; flat in vec3 vK; in vec3 vA, vB;
 void main() {
-  vec4 t = texture(tLeaf, vUv); float al = leafAlpha(t.a + .02, vUv); if (al < .02) discard;
-  vec3 V = normalize(eye.xyz - vP), N = normalize(vN); bool back = dot(N, V) < 0.; float d = length(eye.xyz - vP);
+  float d = length(eye.xyz - vP); vec4 t = texture(tLeaf, vUv); float al = leafAlpha(t.a + .02, vUv) * smoothstep(.05, .13, d); if (al < .02) discard;
+  vec3 V = normalize(eye.xyz - vP), N = normalize(vN); bool back = dot(N, V) < 0.;
   Leaf L = leafMat(t, vUv, vK.x, fract(vK.x * 7.31 + vK.z * 91.7), back); vec3 T = normalize(vT - N * dot(vT, N));
   if (d < 1.5) N = veinBump(N, T, vUv, L.ve, vK.z, 1. - d / 1.5); if (back) N = -N;
   float nl = dot(N, sunD.xyz); vec3 S = sunC.rgb * vK.y * hawkShade(vP), aF = back ? vB : vA, aB = back ? vA : vB;
@@ -267,11 +267,11 @@ void main() {
 
 // ---------------------------------------------------------------- wood of the forest and of the branches
 export const woodVS = FRAME + PROJECT + TREE + `
-in vec3 aPos, aNrm; in vec2 aUv; in uint aId; uniform sampler2D t3; uniform float uTop;
-out vec3 vP, vN; out vec2 vUv; out vec3 vL; flat out vec2 vK; out float vS;
+in vec3 aPos; in vec4 aNrm; in vec2 aUv; in uint aId; uniform sampler2D t3; uniform float uTop;
+out vec3 vP, vN; out vec2 vUv; out vec3 vL; flat out vec2 vK; out float vS, vCut;
 void main() {
   mat3 R; vec3 T; vec4 k; tree(aId, R, T, k); vec3 q0 = aPos; if (k.w < 0.) q0.xy *= mix(.86, 1., smoothstep(7.2, 7.6, aPos.z)); vP = treePos(R, T, q0, abs(k.w), k.z);
-  vN = normalize(mat3(normalize(R[0]), normalize(R[1]), normalize(R[2])) * aNrm); vUv = aUv; vL = aPos; vK = vec2(hash(k.z * 3.1), k.y);
+  vN = normalize(mat3(normalize(R[0]), normalize(R[1]), normalize(R[2])) * aNrm.xyz); vCut = abs(k.w) < .001 ? aNrm.w / 8. * length(R[0]) : 0.; vUv = aUv; vL = aPos; vK = vec2(hash(k.z * 3.1), k.y);
   float an = atan(aPos.y, aPos.x) / 6.2832, r = length(aPos.xy);
   vS = 0.; int ro = int(clamp(aPos.z / uTop, 0., .999) * 32.);
   float f = fract(an + 1.) * 8. - .5; int c0 = int(floor(f + 8.)) % 8, c1 = (c0 + 1) % 8;
@@ -280,8 +280,9 @@ void main() {
   gl_Position = project(vP);
 }`;
 export const woodFS = FRAME + AMBIENT + LIGHT + OUT + `
-in vec3 vP, vN; in vec2 vUv; in vec3 vL; flat in vec2 vK; in float vS; uniform sampler2D tBark, tBarkFar; uniform float uFine;
+in vec3 vP, vN; in vec2 vUv; in vec3 vL; flat in vec2 vK; in float vS, vCut; uniform sampler2D tBark, tBarkFar; uniform float uFine;
 void main() {
+  if (vCut > .0088 && length(eye.xyz - vP) < (vCut > .061 ? 7.5 : 4.2)) discard;      // here the tubes of world.js take over
   vec3 V = normalize(eye.xyz - vP), N = normalize(vN), T = normalize(cross(vec3(0., 0., 1.), N) + 1e-4), B = cross(N, T);
   vec4 bc = texture(tBark, vUv); vec2 n = texture(tBarkFar, vUv).rg * 2. - 1.; n *= mix(1., .35, uFine);
   N = normalize(T * n.x + B * n.y + N * sqrt(max(1. - dot(n, n), .1)));
@@ -314,10 +315,39 @@ void main() {
   o = vec4(haze(lit(vP, N, V, col, mix(.80, .95, k), .32, k * .12, col * 1.3, sun, ao), vP), 1.);
 }`;
 
+// ---------------------------------------------------------------- bark of every other tree she can climb, close by: a grid wrapped round a stretch of centre line
+export const tubeVS = FRAME + PROJECT + `
+uniform sampler2D t0, t1, t3, tRel; uniform ivec2 uGrid; in uint aId;
+out vec3 vP, vL; out vec3 vN, vT; out vec2 vUv; out vec4 vD; flat out float vTint;
+vec4 nd(int i, int k) { return texelFetch(t0, ivec2(i % 2048 * 2 + k, i / 2048), 0); }
+void main() {
+  int id = int(aId); ivec2 ic = ivec2(id % 1024 * 4, id / 1024); vec4 A = texelFetch(t1, ic, 0), B = texelFetch(t1, ic + ivec2(1, 0), 0), C = texelFetch(t1, ic + ivec2(2, 0), 0), E = texelFetch(t1, ic + ivec2(3, 0), 0);
+  int col = gl_VertexID % (uGrid.y + 1), row = gl_VertexID / (uGrid.y + 1); float x = mix(A.x, A.y, float(row) / float(uGrid.x)), a = float(col) / float(uGrid.y);
+  int lo = int(A.z), hi = int(A.w), i = clamp(int(floor(x)), lo, hi - 1); float f = x - float(i); vec4 c0 = nd(max(i - 1, lo), 0), c1 = nd(i, 0), c2 = nd(i + 1, 0), c3 = nd(min(i + 2, hi), 0), f1 = nd(i, 1), f2 = nd(i + 1, 1);
+  vec3 c = mix(c1.xyz, c2.xyz, f), T = normalize(mix(c2.xyz - c0.xyz, c3.xyz - c1.xyz, f)), N0 = mix(f1.xyz, f2.xyz, f); N0 = normalize(N0 - T * dot(N0, T)); vec3 B0 = cross(T, N0); float r = mix(c1.w, c2.w, f), s = mix(f1.w, f2.w, f);
+  float an = a * 6.2831853, amp = B.z * clamp(r / .17, 0., 1.), du = 1. / 336., dv = 1. / 1291.; vec3 n = N0 * cos(an) + B0 * sin(an), t = B0 * cos(an) - N0 * sin(an);
+  #define REL(o) dot(textureLod(tRel, vec2(a + B.x + (o).x + .5 / 336., (abs(mod((s + B.y) / 7.746 + (o).y + 1., 2.) - 1.) * 1291. + .5) / 1292.), 0.).rg, B.w > .5 ? vec2(0., 1.) : vec2(1., 0.))
+  float h = REL(vec2(0.)), hu = REL(vec2(2. * du, 0.)) - REL(vec2(-2. * du, 0.)), hv = REL(vec2(0., 2. * dv)) - REL(vec2(0., -2. * dv)); float g = (c2.w - c1.w) / max(length(c2.xyz - c1.xyz), 1e-4);
+  vec3 p = c + n * (r + h * amp); vN = normalize(n - t * (hu * amp / (4. * du * 6.2831853 * r)) - T * (hv * amp / .024 + g)); vT = t; vP = p; vL = p; vUv = vec2(a * C.x + C.y, s * C.z + C.w); vTint = E.y;
+  int ro = int(clamp(E.w, 0., .999) * 32.); float q = 0., w = fract(atan(n.y, n.x) / 6.2831853 + 1.) * 8. - .5; int q0 = int(floor(w + 8.)) % 8;
+  if (E.z > .5) q = mix(texelFetch(t3, ivec2(ro * 8 + q0, int(E.x)), 0).r, texelFetch(t3, ivec2(ro * 8 + (q0 + 1) % 8, int(E.x)), 0).r, fract(w)); else for (int k = 0; k < 8; k += 2) q += .25 * texelFetch(t3, ivec2(ro * 8 + k, int(E.x)), 0).r;
+  float moss = E.z > .5 ? clamp(1.2 - p.z / 2.2, 0., 1.) * rng(fbm(p * 2.2), .40, .60, 0., 1.) * .8 : smoothstep(.1, .9, n.z) * smoothstep(.018, .05, r) * rng(fbm(p * 2.7 + 4.), .42, .62, 0., 1.) * .75; vD = vec4(moss, q, .72, 0.);
+  gl_Position = project(p);
+}`;
+export const tubeFS = barkFS.replace('uniform vec3 uK;', 'uniform vec3 uK; flat in float vTint;').replace('float sun = vD.y * nearSun', 'col *= vTint; float sun = mix(farSun(vP), vD.y, smoothstep(2.5, 6., d)) * nearSun');
+
 // ---------------------------------------------------------------- soil
 export const groundVS = FRAME + PROJECT + `
-in vec3 aPos; in vec4 aNrm; in vec4 aDat; out vec3 vP, vN; out vec4 vD;
-void main() { vP = aPos; vN = aNrm.xyz; vD = aDat; gl_Position = project(aPos); }`;
+in vec3 aPos; in vec4 aNrm; in vec4 aDat; out vec3 vP, vN; out vec4 vD; uniform vec2 uTile;
+float hill(vec2 p) {                                          // groundZ of math.js
+  float d = length(p), z = .034 * sin(p.x * 1.7 + .8) * cos(p.y * 1.3 - .4) + .022 * sin(p.x * 3.1 - p.y * 2.3 + 1.1) + .011 * sin(p.x * 6.3 + p.y * 5.1); z = z * clamp(d / 1.2, 0., 1.) + .075 * exp(-max(d - .38, 0.) / .34);
+  return z + clamp((d - 6.) / 20., 0., 1.) * (.55 * sin(p.x * .13 + 1.) * cos(p.y * .11) + .35 * sin(p.x * .05 - p.y * .07));
+}
+void main() {
+  vP = aPos; vN = aNrm.xyz; vD = aDat;
+  if (uTile.x != 0. || uTile.y != 0.) { vec2 a = aPos.xy, b = a + uTile, e = vec2(.01, 0.); vP = vec3(b, aPos.z + hill(b) - hill(a)); vec2 g = vec2(hill(b + e) - hill(b - e) - hill(a + e) + hill(a - e), hill(b + e.yx) - hill(b - e.yx) - hill(a + e.yx) + hill(a - e.yx)) / .02; vN = vec3(aNrm.xy / max(aNrm.z, .05) - g, 1.); }
+  gl_Position = project(vP);
+}`;
 export const groundFS = FRAME + AMBIENT + LIGHT + OUT + `
 in vec3 vP, vN; in vec4 vD; uniform sampler2D tHumus, tHumusN, tCarpet, tCarpetN; uniform float uFar;
 void main() {

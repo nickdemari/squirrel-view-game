@@ -6,6 +6,7 @@ import { P, W } from './world.js';
 import * as Ren from './render.js';
 import { R } from './render.js';
 import * as Surf from './surfaces.js';
+import * as Wood from './wood.js';
 import * as Snd from './audio.js';
 import { Body } from './body.js';
 
@@ -25,24 +26,26 @@ export class Game {
   constructor(she, dat, $) {
     this.she = she; this.$ = $; this.floor = dat.floor; this.trunk = new Body(); this.mode = 'title'; this.t = 0; this.sun = 1; this.lid = 0; this.hurt = 0; this.slow = 1; this.runs = 0; this.calm = 1; this.speed = 1; this.sniff = 0; this.items = []; this.stored = 0; this.wt = 20; this.hint = ''; this.msg = ''; this.msgT = 0; this.near = null; this.in_ = 0;
     this.hawk = { st: 'away', t: 0, next: 1e9, on: 0, p: [0, 0, 60], f: [1, 0, 0], u: Z, fold: 0, alert: 0, a: 0, c: [0, 0] };
-    const f = dat.floor.ferns_p.f; this.ferns = []; for (let i = 0; i < f.length; i += 3) if (f[i] > -2.8 && f[i] < 13 && f[i + 1] > -4.6 && f[i + 1] < 5) this.ferns.push([f[i], f[i + 1]]);
+    const f = dat.floor.ferns_p.f; this.ferns = []; for (let i = 0; i < f.length; i += 3) if (Math.hypot(f[i] - Wood.REGION.x, f[i + 1] - Wood.REGION.y) < Wood.REGION.r + 1) this.ferns.push([f[i], f[i + 1]]);
     try { this.best = JSON.parse(localStorage.getItem('squirrel-view') || '{}'); } catch { this.best = {}; }
   }
   save(o) { Object.assign(this.best, o); try { localStorage.setItem('squirrel-view', JSON.stringify(this.best)); } catch { /* private window */ } }
 
   // ---------------------------------------------------------------- setting out
-  place(seed) {                                                // twelve acorns: one near the door, three across the gap, the rest on the ground
+  place(seed) {                                                // sixteen acorns: one near the door, two across the gap, four up in other trees, the rest on the ground
     const g = rng(seed), it = [], add = (p, m, k) => it.push({ p, m0: m, m: M.mat4(m, p), s: [Surf.sunOn([p[0], p[1], p[2] + .02]), .85, 0, 0], k, st: 'lie' });
     const branch = (ax, s, k) => { const a = ax(s), [q, n] = Surf.foot([a[0], a[1], a[2] + .1], k); add(V.mad(q, n, .0105), M.mul(rz(g() * 6.28), ry(80 * D)), k); };
     branch(limbAxis, 3.15, 'limb'); branch(landAxis, 1.35, 'land'); branch(landAxis, 2.65, 'land'); const spots = []; let tries = 0;
+    const high = Wood.F.tubes.filter(t => !t.old && !t.stem && t.up < .35 && t.len > .9 && t.r0 > .015 && t.c[2] > 1.6 && t.c[2] < 8.5 && Math.hypot(t.c[0], t.c[1]) < 10 && Math.hypot(t.c[0], t.c[1]) > 1.5), taken = [];
+    while (taken.length < 4 && tries++ < 900) { const t = high[g() * high.length | 0], a = Wood.at(t.id, t.a + (t.b - t.a) * (.25 + .4 * g())); if (a.r < .012 || Math.abs(a.T[2]) > .6 || taken.some(q => V.dist(q, a.c) < 2.5)) continue; const [q, n] = Surf.foot([a.c[0], a.c[1], a.c[2] + a.r + .03], 'branch', t.id); if (n[2] < .8 || V.dist(q, a.c) > a.r + .02) continue; taken.push(a.c); add(V.mad(q, n, .0105), M.mul(rz(Math.atan2(a.T[1], a.T[0]) + 1.57), ry(80 * D)), 'branch'); } tries = 0;
     while (spots.length < 9 && tries++ < 5000) {
-      const x = -1.7 + g() * 13.6, y = -3.4 + g() * 7.2, far = spots.length > 4; if (Math.hypot(x, y) < 1 || Math.hypot(x - NB[0], y - NB[1]) < .8 || (!far && Math.hypot(x, y) > 5.5) || spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 1.7)) continue;
+      const far = spots.length > 4, w = far ? 9.5 : 5.5, x = Wood.REGION.x * (far ? .6 : .2) + (g() * 2 - 1) * w, y = (g() * 2 - 1) * w; if (Math.hypot(x, y) < 1 || Math.hypot(x - NB[0], y - NB[1]) < .8 || Math.hypot(x - Wood.REGION.x, y - Wood.REGION.y) > Wood.REGION.r - 3 || Surf.field([x, y, groundZ(x, y) + .12]) < .07 || (!far && Math.hypot(x, y) > 5.5) || spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 1.7)) continue;
       if (this.ferns.some(q => Math.hypot(q[0] - x, q[1] - y) < .2) || Surf.nearest([x, y, groundZ(x, y) + .02])[0] !== 'ground') continue;
       spots.push([x, y]); add([x, y, Surf.soil(x, y) + .0125], M.mul(rz(g() * 6.28), ry(78 * D)), 'ground');
     }
     this.items = it; this.sweep();
   }
-  sweep() { W.scatters.litter.clear(this.items.filter(a => a.st === 'lie' && a.k === 'ground').map(a => [a.p[0], a.p[1]]), .040); W.redo = true; }
+  sweep() { const s = this.items.filter(a => a.st === 'lie' && a.k === 'ground').map(a => [a.p[0], a.p[1]]); for (const k of ['litter', 'woodlitter']) W.scatters[k].clear(s, .040); W.redo = true; }
   begin() {
     this.runs++; this.place(this.runs === 1 && !this.best.plays ? 11 : 11 + Math.floor(Math.random() * 1e6)); this.save({ plays: (this.best.plays || 0) + 1 }); this.stored = 0; this.nerve = NERVE; this.time = 0; this.carry = null; this.stats = { leap: 0, dodge: 0 }; this.told = {}; this.she.reset(); Object.assign(this.hawk, { st: 'away', next: 46, on: 0, alert: 0 }); this.sniff = 0; this.pick = null; this.bib = 0; this.sit = null; this.done = 0; this.msgT = 0; this.ui(); this.go('wake');
   }
@@ -51,7 +54,7 @@ export class Game {
   // draws one frame of every kind of place before the start, so that no pipeline has to be built while she runs
   *warm() {
     this.place(11); const she = this.she, h = this.hawk; let t = 0, i6 = 0;
-    for (const [p, f, pitch, hawk, inside] of [[[1.0, .62, .12], [.9, .4, 0], -6, 1, 0], [[2.4, 0, 6.8], [1, 0, 0], -8, 0, 0], [[.4, .28, 2.5], [0, 0, 1], 12, 0, 0], [[8, -1, .12], [-1, .3, 0], -20, 0, 0], [[.7, 0, 6.6], [-1, 0, 0], -4, 0, 0], [[.7, 0, 6.6], [-1, 0, 0], -4, 0, 1]]) {
+    for (const [p, f, pitch, hawk, inside] of [[[1.0, .62, .12], [.9, .4, 0], -6, 1, 0], [[2.4, 0, 6.8], [1, 0, 0], -8, 0, 0], [[.4, .28, 2.5], [0, 0, 1], 12, 0, 0], [[8, -1, .12], [-1, .3, 0], -20, 0, 0], [[.7, 0, 6.6], [-1, 0, 0], -4, 0, 0], [[.7, 0, 6.6], [-1, 0, 0], -4, 0, 1], [[2.6, 5.4, .1], [0, 1, 0], 10, 0, 0]]) {
       she.reset(); she.place(p, f, pitch * D); she.peek = i6++ === 4 ? [2.9, -.3] : [0, 0]; const cam = inside ? camera([.158, 0, 6.54], V.unit([-1, -.3, -.4]), Z) : she.view(1 / 60), b = she.body; h.p = V.add(cam.eye, V.mul(cam.fwd, 2.5)); this.cam = cam; W.redo = true; this.trunk.pose(she, 1); const c = W.cache[0], ac = this.items.map(a => ({ ...a })); ac.push({ p: c.p, m: M.mat4(c.m, c.p), s: [1, .5, 0, 1] });
       for (let i = 0; i < 2; i++) Ren.draw(1 / 60, t += 1 / 60, cam, { wind: t, inside, sag: 0, hawk: { p: h.p, on: hawk, f: h.f, fold: 0, parts: hawk ? this.bird() : null }, body: b.eye, part: 1, sun: 1, holeSun: 1, arms: she.L, armsOn: true, trunk: this.trunk, acorns: ac, bodyM: M.mat4(M.cols(b.f, V.mul(b.r, -1), b.u), b.eye), scent: () => { this.sniff = 2; this.scent(cam); this.sniff = 0; } });
       yield;
@@ -63,7 +66,7 @@ export class Game {
   frame(dt, wall) {
     if (this.paused) { if ((this.pt = (this.pt || 0) + dt) < .2) return; this.pt = 0; dt = 0; }
     const she = this.she, inp = this.input ? this.input.read(dt) : this.auto || { x: 0, y: 0 }; if (this.auto) Object.assign(inp, this.auto);
-    const falling = this.mode === 'play' && she.mode === 'air' && she.air > .07 && (she.aimed || she.p[2] - groundZ(she.p[0], she.p[1]) > 1.2), want = falling ? (she.air < .8 ? .34 : .8) : 1; this.slow += (want - this.slow) * damp(dt, want < this.slow ? 12 : 9);
+    const falling = this.mode === 'play' && she.mode === 'air' && she.air > .07 && she.p[2] - groundZ(she.p[0], she.p[1]) > 1.2, want = !falling ? 1 : this.hawk.st === 'stoop' ? .45 : she.arc && she.arc.T > .5 ? .72 : .9; this.slow += (want - this.slow) * damp(dt, want < this.slow ? 12 : 9);
     const sdt = dt * this.slow; this.t += dt; this.wt += sdt; if (this.mode === 'play' && !this.paused) this.time += dt;
     she.den = this.mode !== 'play' && this.mode !== 'title' && this.mode !== 'over'; let inside = 0, roll = 0, cam;
     const calm = this.calm; R.shutter = .5 * calm; R.lens = 1; R.focus = 0; R.nearFocus = .16; R.focusSpeed = 6; R.stop = .00085; R.exposure = [-.55, .85, 0]; let lid = 0;
@@ -78,7 +81,7 @@ export class Game {
     if (!cam) return; this.cam = cam; this.in_ = inside; const b = she.body;
     if (inside > .5) { R.exposure = [.9, 2.7, .35]; R.nearFocus = .06; R.stop = .0012; if (this.focus) R.focus = this.focus; }
     if (this.mode === 'play' && she.hold > .3) { R.focus = V.dist(cam.eye, she.acorn); R.stop = .0010; }
-    this.blinkT = (this.blinkT ?? 4) - dt; if (this.blinkT < 0) this.blinkT = 5 + Math.random() * 7; const bl = this.blinkT < .16 && this.mode !== 'title' && this.mode !== 'over' && !falling ? Math.sin(this.blinkT / .16 * Math.PI) * .9 : 0;
+    this.blinkT = (this.blinkT ?? 4) - dt; if (this.blinkT < 0) this.blinkT = 5 + Math.random() * 7; const bl = this.blinkT < .16 && this.mode !== 'title' && this.mode !== 'over' && she.mode !== 'air' ? Math.sin(this.blinkT / .16 * Math.PI) * .9 : 0;
     this.hurt *= Math.exp(-dt * 1.5); this.lid = Math.max(lid, bl * calm); R.lid = [this.lid, 1, clamp(this.hurt), clamp(this.sniff > 0 ? Math.min(1, this.sniff * 2) : 0)]; const al = clamp(this.hawk.alert); R.fx = [.45, .34 + .5 * al];
     const sun = inside > .5 ? 1 : Surf.sunOn(b.eye); this.sun += (sun - this.sun) * damp(dt, 14); this.sky(dt, sdt);
     if (!R.skip) this.trunk.pose(she, dt); const list = []; for (const a of this.items) if (a.st !== 'mouth' && V.dist(a.p, cam.eye) < 14) list.push(a);
@@ -90,11 +93,12 @@ export class Game {
   // ---------------------------------------------------------------- running free
   play(dt, sdt, inp) {
     const she = this.she; if (this.pick) { inp.x *= .15; inp.y *= .15; inp.run = false; }
-    const free = inp.peer && !this.pick, stands = she.mode === 'run' && she.v < .12; if (free) she.peer(inp.lx * this.speed, inp.ly * this.speed); else she.turn(inp.lx * this.speed, inp.ly * this.speed);
-    if (stands && !this.pick && (!free || inp.jump || Math.hypot(inp.x, inp.y) > .05)) she.face(); else if (!free) she.ahead(dt);
-    if (inp.jump && she.jump()) { this.pick && this.stow(); Snd.play('leap', { g: .7 }); }
+    const flies = she.mode === 'air', free = inp.peer && !this.pick && !flies, stands = she.mode === 'run' && she.v < .12; if (free) she.peer(inp.lx * this.speed, inp.ly * this.speed); else she.turn(inp.lx * this.speed, inp.ly * this.speed);
+    if (stands && !this.pick && (!free || Math.hypot(inp.x, inp.y) > .05)) she.face(); else if (!free && !flies) she.ahead(dt);
+    const was = she.mode; if (inp.jump) she.jump();
     if (inp.sniff && this.sniff <= 0) { this.sniff = 4.5; Snd.play('sniff', { g: .5 }); this.told.sniff = 1; }
-    this.sniff = Math.max(0, this.sniff - dt); she.step(sdt, inp); const cam = she.view(dt, this.calm), e = cam.eye; let near = null, nd = .19;
+    this.sniff = Math.max(0, this.sniff - dt); she.step(sdt, inp); if (was === 'run' && she.mode === 'air' && she.ev.some(v => v[0] === 'leap')) { this.pick && this.stow(); Snd.play('leap', { g: .7 }); } if (she.mode === 'run' && !this.pick) she.aim(); else she.goal = null;
+    const cam = she.view(dt, this.calm), e = cam.eye; let near = null, nd = .19;
     for (const a of this.items) { a.s[2] = 0; if (a.st !== 'lie') continue; const d = V.dist(a.p, e), l = V.unit(V.sub(a.p, e)); a.s[2] = this.sniff > 0 ? .5 * Math.min(1, this.sniff) : d < 1.6 ? .10 * (1 - d / 1.6) * (1 + Math.sin(this.wt * 3)) : 0; if (d < nd && V.dot(l, cam.fwd) > -.1) { nd = d; near = a; } }
     const home = V.dist(e, MOUTH), atDoor = home < .36 && e[0] > .2; this.near = near && !this.carry && !this.pick ? near : null; this.door = atDoor;
     if (this.pick) this.lift(dt, cam); else if (this.near && inp.use) this.grab(this.near); else if (atDoor && (inp.use || (this.carry && home < .27 && inp.y > .2 && V.dot(cam.fwd, V.unit(V.sub(MOUTH, e))) > .5))) this.go('enter');
@@ -149,8 +153,8 @@ export class Game {
 
   // ---------------------------------------------------------------- the hawk
   hidden(e) {                                                  // fronds overhead, a log or stem close above, or the hollow
-    if (this.mode !== 'play') return 1; const g = e[2] - groundZ(e[0], e[1]); if (g < .26) { let n = 0; for (const f of this.ferns) { const x = f[0] - e[0], y = f[1] - e[1]; if (x * x + y * y < .085) n++; } if (n >= 3) return 1; }
-    for (const h of [.10, .20, .32]) { const q = V.mad(e, V.unit([SUN[0] * .4, SUN[1] * .4, 1]), h); if (Surf.field(q) < .008) return .9; } return 0;
+    if (this.mode !== 'play') return 1; const S = Surf.S; let r = 0; const g = e[2] - groundZ(e[0], e[1]); if (g < .26) { let n = 0; for (const f of this.ferns) { const x = f[0] - e[0], y = f[1] - e[1]; if (x * x + y * y < .085) n++; } if (n >= 3) return 1; }
+    for (const h of [.10, .20, .32]) { const q = V.mad(e, V.unit([SUN[0] * .4, SUN[1] * .4, 1]), h); S.keep = -1; S.skip = .055; if (Surf.field(q, 1) < .008) r = .9; S.skip = 0; if (r) return r; } return 0;
   }
   hunt(dt, sdt, cam) {
     const h = this.hawk, she = this.she, e = cam.eye, safe = this.mode !== 'play'; h.t += dt;
@@ -170,7 +174,7 @@ export class Game {
   miss(p) { const h = this.hawk; h.st = 'leave'; h.t = 0; h.dodge = 0; h.v = V.unit([h.f[0], h.f[1], .25]); h.p = p; this.stats.dodge++; Snd.play('wings', { g: 1 }); this.say(this.mode === 'play' ? 'Missed you.' : 'Safe.', 1.6); this.she.lean = .1; }
   caught() {
     const h = this.hawk, c = this.cam; h.st = 'leave'; h.t = 0; h.v = [.5, .5, .5]; h.alert = 0; h.dodge = 0; this.nerve--; this.hurt = 1; Snd.play('wings', { g: 1 }); Snd.play('land_ground', { g: .9 }); this.from = { eye: c.eye, f: c.fwd, u: c.up };
-    const a = this.carry || (this.pick && this.pick.a); if (a) { let x = clamp(this.she.p[0], -1.8, 12), y = clamp(this.she.p[1], -3.5, 3.9); for (const c of [[0, 0], NB]) { const dx = x - c[0], dy = y - c[1], l = Math.hypot(dx, dy); if (l < .85) { const n = l > .02 ? [dx / l, dy / l] : [1, 0]; x = c[0] + n[0] * .85; y = c[1] + n[1] * .85; } } const q = [x, y, Surf.soil(x, y) + .0125]; a.st = 'lie'; a.p = q; a.m0 = M.mul(rz(1), ry(78 * D)); a.m = M.mat4(a.m0, q); a.s = [Surf.sunOn(V.add(q, [0, 0, .02])), .85, 0, 0]; a.k = 'ground'; this.sweep(); } this.carry = null; this.pick = null; this.she.hold = 0; this.done = 0; this.ui(); this.go('caught', { from: this.from });
+    const a = this.carry || (this.pick && this.pick.a); if (a) { let x = this.she.p[0], y = this.she.p[1]; { const c = Wood.REGION, dx = x - c.x, dy = y - c.y, l = Math.hypot(dx, dy); if (l > c.r - .6) { x = c.x + dx / l * (c.r - .6); y = c.y + dy / l * (c.r - .6); } } for (const c of [[0, 0], NB, ...Wood.F.trees.filter(t => t.i >= 0 && !t.old).map(t => t.p)]) { const dx = x - c[0], dy = y - c[1], l = Math.hypot(dx, dy); const k = c.length > 2 ? .5 : .85; if (l < k) { const n = l > .02 ? [dx / l, dy / l] : [1, 0]; x = c[0] + n[0] * k; y = c[1] + n[1] * k; } } const q = [x, y, Surf.soil(x, y) + .0125]; a.st = 'lie'; a.p = q; a.m0 = M.mul(rz(1), ry(78 * D)); a.m = M.mat4(a.m0, q); a.s = [Surf.sunOn(V.add(q, [0, 0, .02])), .85, 0, 0]; a.k = 'ground'; this.sweep(); } this.carry = null; this.pick = null; this.she.hold = 0; this.done = 0; this.ui(); this.go('caught', { from: this.from });
     if (this.nerve > 0) this.say(a ? 'You tore free, but dropped the acorn.' : 'You tore free.', 3.5);
   }
   bird() {                                                     // body and four wing parts, as in src/extras.py
@@ -191,8 +195,8 @@ export class Game {
   hear(dt, cam) {
     const she = this.she, h = this.hawk, pan = p => clamp(V.dot(V.unit(V.sub(p, cam.eye)), cam.right) * .7, -.8, .8);
     for (const e of she.ev) {
-      if (e[0] === 'step' && this.mode === 'play') { const v = clamp(.25 + e[2] * .32), g = e[1] === 'ground' ? .34 : .42, n = e[1] === 'ground' ? 'crunch' : (e[1] === 'limb' || e[1] === 'land' || e[1] === 'log') && Math.random() < .6 ? 'moss' : 'claws', r = .92 + Math.random() * .18; Snd.play(n, { g: g * v, pan: -.25 * e[3], rate: r }); if (e[2] > .9) Snd.play(n, { g: g * v * .6, pan: .15 * e[3], rate: r * .94, delay: .06 + Math.random() * .03 }); }
-      if (e[0] === 'land') { const s = clamp(.35 + e[2] * .16, .3, 1); if (e[1] === 'ground') Snd.play('land_ground', { g: s }); else { Snd.play('land_branch', { g: s }); if (e[1] === 'land') Snd.play('creak', { g: .28 }); } if (e[1] === 'land' && e[4] === 'limb') { this.stats.leap++; if (!this.told.leap) { this.told.leap = 1; this.say('Clean landing.', 1.8); } } if (e[2] > 6) { this.hurt = Math.max(this.hurt, .25); } }
+      if (e[0] === 'step' && this.mode === 'play') { const v = clamp(.25 + e[2] * .32), g = e[1] === 'ground' ? .34 : .42, n = e[1] === 'ground' ? 'crunch' : (e[1] === 'limb' || e[1] === 'land' || e[1] === 'log' || e[1] === 'branch') && Math.random() < (e[1] === 'branch' ? .35 : .6) ? 'moss' : 'claws', r = .92 + Math.random() * .18; Snd.play(n, { g: g * v, pan: -.25 * e[3], rate: r }); if (e[2] > .9) Snd.play(n, { g: g * v * .6, pan: .15 * e[3], rate: r * .94, delay: .06 + Math.random() * .03 }); }
+      if (e[0] === 'land') { const s = clamp(.35 + e[2] * .16, .3, 1); if (e[1] === 'ground') Snd.play('land_ground', { g: s }); else { Snd.play('land_branch', { g: s }); if (e[1] === 'land' || (e[1] === 'branch' && she.hand < .03)) Snd.play('creak', { g: .28 }); if (e[1] === 'branch' || e[1] === 'stem') Snd.play('rustle', { g: .16 }); } if (e[6]) { this.stats.leap++; if (!this.told.leap) { this.told.leap = 1; this.say('Clean landing.', 1.8); } } if (e[2] > 6) { this.hurt = Math.max(this.hurt, .25); } }
     }
     she.ev.length = 0; const sp = this.mode === 'play' ? she.v : 0, air = she.mode === 'air' && this.mode === 'play', danger = h.st === 'hunt' || h.st === 'stoop' ? 1 : h.st === 'warn' ? ss(0, 1.5, h.t) : 0;
     this.beatT = (this.beatT || 0) - dt; const rate = h.st === 'stoop' ? .26 : danger ? mix(.62, .32, h.alert) : air ? .75 : 9; if (this.beatT > rate) this.beatT = rate; if (this.beatT <= 0) { this.beatT = rate; if (danger || air) Snd.play('heart', { g: .35 + .6 * Math.max(h.alert, air ? .3 : 0) }); }
@@ -203,10 +207,11 @@ export class Game {
   say(s, sec = 3) { this.msg = s; this.msgT = sec; }
   show(dt) {
     const $ = this.$, h = this.hawk; this.msgT -= dt; let s = '', K = this.input && this.input.touch ? { use: 'Use', sniff: 'Sniff', leap: 'Leap' } : this.input && this.input.pad ? { use: 'X', sniff: 'Y', leap: 'A' } : { use: 'E', sniff: 'Q', leap: 'Space' };
-    if (this.msgT > 0) s = this.msg; else if (this.mode === 'den' && this.t > .5) s = `${K.use}  Go out`; else if (this.mode === 'play') {
-      if (this.near) s = `${K.use}  Pick up`; else if (this.door && V.dot(this.cam.fwd, V.unit(V.sub(MOUTH, this.cam.eye))) > .1) s = `${K.use}  ${this.carry ? 'Stash the acorn' : 'Go in'}`; else if (h.st === 'hunt' || h.st === 'warn') s = ''; else if (this.she.edge > .6 && this.she.kind === 'limb' && this.she.p[0] > 4 && !this.told.leap) s = `${K.leap}  Leap to the next oak`; else if (this.carry && this.stored < 1) s = `Bring it home. ${K.sniff}  Smell the way`; else if (!this.carry && this.stored < 1 && !this.pick && this.time > 2 && this.time < 40) s = this.time < 12 && this.she.kind === 'limb' ? 'There is an acorn further out on this limb' : this.time > 8 && !this.told.sniff ? `${K.sniff}  Smell for acorns` : '';
+    if (this.input && this.input.loose) s = 'Click to take the mouse'; else if (this.msgT > 0) s = this.msg; else if (this.mode === 'den' && this.t > .5) s = `${K.use}  Go out`; else if (this.mode === 'play') {
+      if (this.near) s = `${K.use}  Pick up`; else if (this.door && V.dot(this.cam.fwd, V.unit(V.sub(MOUTH, this.cam.eye))) > .1) s = `${K.use}  ${this.carry ? 'Stash the acorn' : 'Go in'}`; else if (h.st === 'hunt' || h.st === 'warn') s = ''; else if (this.she.goal && !this.told.leap && this.time > 3) s = `${K.leap}  Leap to the ring`; else if (this.carry && this.stored < 1) s = `Bring it home. ${K.sniff}  Smell the way`; else if (!this.carry && this.stored < 1 && !this.pick && this.time > 2 && this.time < 40) s = this.time < 12 && this.she.kind === 'limb' ? 'There is an acorn further out on this limb' : this.time > 8 && !this.told.sniff ? `${K.sniff}  Smell for acorns` : '';
     }
     if (s !== this.hint) { this.hint = s; const e = $('hint'); e.textContent = ''; const m = s.match(/^(.*?)(\S+)  (.*)$/); if (m) { e.append(m[1]); const k = document.createElement('kbd'); k.textContent = m[2]; e.append(k, m[3]); } else e.textContent = s; e.classList.toggle('on', !!s); }
+    { const g = this.mode === 'play' && !this.paused && this.she.goal, e = $('ring'), q = g && Ren.screen(g.ring, this.cam); e.classList.toggle('on', !!q); if (q) { const r = clamp(q[2] * innerWidth * .5 * .11, 11, 34); e.style.transform = `translate(${((q[0] * .5 + .5) * innerWidth).toFixed(1)}px,${((.5 - q[1] * .5) * innerHeight).toFixed(1)}px)`; e.style.setProperty('--r', r.toFixed(1) + 'px'); } }
     const on = h.st === 'warn' || h.st === 'hunt' || h.st === 'stoop', e = $('eyes'), a = h.st === 'stoop' ? 1 : h.alert; e.classList.toggle('on', on && this.mode !== 'over'); e.style.setProperty('--a', a.toFixed(2)); const st = !on ? '' : h.st === 'warn' ? 'A hawk is coming' : h.st === 'stoop' ? 'Leap!' : this.cov >= .9 ? 'Hidden' : this.still ? 'Holding still' : a > .5 ? 'It sees you' : 'In the open'; if (st !== this.st) { this.st = st; $('alert').textContent = st; } e.classList.toggle('hid', this.cov >= .9 || (this.still && a < .5));
   }
   ui() { const $ = this.$; $('hoard').innerHTML = Array.from({ length: GOAL }, (_, i) => `<span class="${i < this.stored ? 'in' : i === this.stored && this.carry ? 'got' : ''}">${ACORN}</span>`).join(''); $('hoard').setAttribute('aria-label', `${this.stored} of ${GOAL} acorns in the hollow${this.carry ? ', one in your mouth' : ''}`); $('nerve').innerHTML = Array.from({ length: NERVE }, (_, i) => `<span class="${i < this.nerve ? 'in' : ''}">${PAW}</span>`).join(''); $('nerve').setAttribute('aria-label', `${this.nerve} of ${NERVE} escapes left`); }
